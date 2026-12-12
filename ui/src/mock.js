@@ -1,0 +1,62 @@
+// Sample data for previewing the UI in a normal browser (never used inside the app).
+const GB = 1024 ** 3
+let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, version: '0.3.0', admin: true }
+const T = (id, group, risk, recommended, reboot, es, en, state = 'off') => ({ id, group, risk, recommended, reboot, es, en, state, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
+const tweaks = [
+  T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied'),
+  T('game-mode', 'system', 'safe', true, 'none', ['Modo Juego de Windows', 'Windows da prioridad al juego en primer plano.'], ['Windows Game Mode', 'Windows prioritizes the foreground game.'], 'native'),
+  T('game-dvr', 'system', 'safe', true, 'relogin', ['Apagar la grabación en segundo plano (Game DVR)', 'La Xbox Game Bar deja de grabar en segundo plano.'], ['Turn off background recording', 'Game Bar stops recording.']),
+  T('mouse-precision', 'input', 'safe', true, 'relogin', ['Ratón 1:1 (sin aceleración)', 'Apaga «Mejorar precisión del puntero».'], ['1:1 mouse', 'Turns off pointer acceleration.']),
+  T('hags', 'gpu', 'safe', true, 'restart', ['Programación de GPU acelerada por hardware', 'La tarjeta gráfica gestiona su propia memoria de vídeo.'], ['HAGS', 'The GPU manages its own memory.']),
+  T('nagle', 'network', 'safe', true, 'restart', ['Paquetes sin espera (Nagle off)', 'Cada paquete pequeño sale al momento.'], ['Nagle off', 'Small packets leave immediately.']),
+  T('sysmain', 'services', 'advanced', false, 'restart', ['SysMain (Superfetch) apagado', 'Evita que Windows precargue apps en RAM.'], ['SysMain off', 'Stops preloading apps.']),
+  T('gpu-ulps', 'gpu', 'advanced', false, 'restart', ['AMD Radeon: sin ULPS', 'Solo se aplica si el driver AMD lo tiene.'], ['AMD: no ULPS', 'Only with AMD drivers.'], 'unsupported')
+]
+const groups = [{ id: 'power', es: 'Energía y CPU', en: 'Power and CPU' }, { id: 'input', es: 'Input lag', en: 'Input lag' }, { id: 'gpu', es: 'Gráficos', en: 'Graphics' }, { id: 'network', es: 'Red y ping', en: 'Network and ping' }, { id: 'system', es: 'Windows', en: 'Windows' }, { id: 'services', es: 'Servicios en segundo plano', en: 'Background services' }]
+let t0 = 0
+const games = { games: [{ path: 'C:\\Games\\cs2.exe', name: 'Counter-Strike 2', added: '2026-12-10T10:00:00.000Z', optimized: true }, { path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT', added: '2026-12-11T10:00:00.000Z', optimized: false }], boost: { running: true, session: null, purges: 0, lastGame: 'cs2' } }
+
+const data = {
+  preferences: () => prefs,
+  save_preferences: ({ settings }) => (prefs = { ...prefs, ...settings }),
+  snapshot: () => { t0 += 1; return { cpu: 18 + 14 * Math.abs(Math.sin(t0 / 4)), gpu: 35 + 20 * Math.abs(Math.cos(t0 / 5)), ram: 54 + 3 * Math.sin(t0 / 7), ramTotal: 32 * GB, ramUsed: 17.4 * GB, cpuTemperature: null, gpuTemperature: 61, gpuModel: 'NVIDIA GeForce RTX 4070', uptime: 13820 } },
+  hardware: () => ({ cpuModel: 'AMD Ryzen 7 7800X3D 8-Core Processor', ramBytes: 32 * GB, cores: 16, gpus: [{ Name: 'NVIDIA GeForce RTX 4070', DriverVersion: '32.0.15.6614' }], system: [{ Caption: 'Microsoft Windows 11 Pro', Version: '10.0.26100', BuildNumber: '26100' }], volumes: [{ DeviceID: 'C:', Size: 1000 * GB, FreeSpace: 412 * GB }], boards: [{ Manufacturer: 'ASUSTeK', Product: 'ROG STRIX B650E-F' }], bios: [{ Manufacturer: 'AMI', SMBIOSBIOSVersion: '3040' }], memory: [{ Manufacturer: 'G.Skill', Capacity: 16 * GB, ConfiguredClockSpeed: 6000 }, { Manufacturer: 'G.Skill', Capacity: 16 * GB, ConfiguredClockSpeed: 6000 }], disks: [{ FriendlyName: 'Samsung SSD 990 PRO 1TB', MediaType: 'SSD', Size: 1000 * GB, HealthStatus: 'Healthy' }], adapters: [{ Name: 'Ethernet', InterfaceDescription: 'Realtek Gaming 2.5GbE', Status: 'Up', LinkSpeed: '2.5 Gbps' }] }),
+  tweaks: () => ({ tweaks, groups, changes: [{ id: 'power-plan', applied_at: '2026-12-12T15:00:00.000Z', reboot: 'none', count: 1 }, { id: 'game:C:\\Games\\cs2.exe', applied_at: '2026-12-12T15:10:00.000Z', reboot: 'none', count: 14 }] }),
+  apply_tweaks: ({ ids }) => ({ applied: ids, failed: [], reboot: 'restart', restorePoint: 'created' }),
+  restore_tweak: () => true,
+  restore_all: () => ({ failed: [] }),
+  clean_scan: () => ({ categories: [
+    { id: 'user-temp', risk: 'safe', es: ['Temporales de tu usuario', 'Archivos que los programas dejan en %TEMP%.'], en: ['Your temporary files', 'Files in %TEMP%.'], bytes: 1.3 * GB, files: 4210 },
+    { id: 'windows-temp', risk: 'safe', es: ['Temporales de Windows', 'Restos de instalaciones.'], en: ['Windows temporary files', 'Installer leftovers.'], bytes: 220 * 1024 ** 2, files: 310 },
+    { id: 'recycle', risk: 'safe', es: ['Papelera de reciclaje', 'Vacía la papelera.'], en: ['Recycle Bin', 'Empties the bin.'], bytes: 0, files: 0 },
+    { id: 'browser-cache', risk: 'safe', es: ['Caché de navegadores', 'No borra contraseñas ni historial.'], en: ['Browser cache', 'Passwords stay.'], bytes: 2.1 * GB, files: 12000 },
+    { id: 'shader-cache', risk: 'advanced', es: ['Caché de shaders de la GPU', 'Úsalo tras actualizar drivers.'], en: ['GPU shader cache', 'After driver updates.'], bytes: 870 * 1024 ** 2, files: 90 }
+  ], history: [{ id: 1, created: '2026-12-01T12:00:00.000Z', bytes: 3.2 * GB, categories: ['user-temp', 'browser-cache'], automatic: false }] }),
+  clean: () => ({ freed: 3.4 * GB, done: [], history: [] }),
+  startup_list: () => [{ id: 'HKCU:Discord', name: 'Discord', command: 'C:\\Users\\me\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', scope: 'HKCU', enabled: true }, { id: 'HKCU:Steam', name: 'Steam', command: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent', scope: 'HKCU', enabled: false }],
+  startup_toggle: ({ id, enabled }) => data.startup_list().map((r) => r.id === id ? { ...r, enabled } : r),
+  gateway: () => ({ gateway: '192.168.1.1', sent: 8, latency: [1, 1, 2, 1, 1, 1, 3, 1] }),
+  dns_benchmark: () => ({ rows: [{ id: 'current', name: 'Actual', servers: ['192.168.1.1'], median: 18.2, failed: 0, total: 20 }, { id: 'cloudflare', name: 'Cloudflare', servers: ['1.1.1.1', '1.0.0.1'], median: 9.1, failed: 0, total: 20 }, { id: 'google', name: 'Google', servers: ['8.8.8.8', '8.8.4.4'], median: 14.7, failed: 0, total: 20 }, { id: 'quad9', name: 'Quad9', servers: ['9.9.9.9'], median: 21.3, failed: 1, total: 20 }], best: 'cloudflare', current: ['192.168.1.1'], adapters: [{ name: 'Ethernet', dns: ['192.168.1.1'] }] }),
+  dns_apply: () => true,
+  memory: () => ({ free: 9.2 * GB, standby: 11.8 * GB, modified: 0.3 * GB, total: 32 * GB }),
+  check_update: () => ({ current: '0.3.0', latest: '0.4.0', newer: true, notes: '- Ejemplo de notas de la versión', asset: { name: 'Bear Performance_0.4.0_x64-setup.exe', size: 3.9e6 } }),
+  install_update: () => null,
+  purge_standby: () => ({ status: 0, freed: 6.1 * GB }),
+  games_list: () => games,
+  add_game: () => games,
+  detect_games: () => ({ ...games, found: 2, added: 0 }),
+  optimize_game: () => games,
+  optimize_all_games: () => ({ ...games, failed: [] }),
+  restore_game: () => games,
+  remove_game: () => games,
+  processes: () => [{ Name: 'cs2.exe', ProcessId: 4412, WorkingSetSize: 3.1 * GB, Cpu: 31.5, Priority: 13 }, { Name: 'chrome.exe', ProcessId: 9120, WorkingSetSize: 0.8 * GB, Cpu: 2.1, Priority: 8 }, { Name: 'Discord.exe', ProcessId: 7720, WorkingSetSize: 0.4 * GB, Cpu: 0.6, Priority: 8 }],
+  drivers: () => [{ DeviceName: 'NVIDIA GeForce RTX 4070', DriverVersion: '32.0.15.6614', DriverProviderName: 'NVIDIA' }],
+  device_issues: () => [],
+  export_report: () => true
+}
+
+export default async function mock(command, args) {
+  await new Promise((r) => setTimeout(r, command === 'snapshot' ? 10 : 250))
+  if (!data[command]) throw new Error('mock: ' + command)
+  return structuredClone(data[command](args ?? {}))
+}

@@ -1,0 +1,158 @@
+//! SQLite state (same schema as the Electron version) and the preferences.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub type Db = Arc<Mutex<Connection>>;
+
+pub const BOOLEAN_SETTINGS: &[&str] = &[
+    "motion", "tray", "notifications", "startup", "boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "autoClean", "restorePoint",
+];
+
+pub fn defaults() -> Value {
+    json!({
+        "language": "es", "interval": 1500, "motion": true, "tray": true, "notifications": true,
+        "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
+        "autoClean": false, "restorePoint": true
+    })
+}
+
+/// ISO 8601 UTC timestamp ("2026-12-12T16:30:00.000Z"), the format the Electron version stored.
+pub fn now_iso() -> String {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let (secs, millis) = (ms.div_euclid(1000), ms.rem_euclid(1000));
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{millis:03}Z", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
+/// Milliseconds since the epoch of a timestamp written by now_iso (or Date.toISOString).
+pub fn parse_iso(text: &str) -> Option<i64> {
+    let n = |a: usize, b: usize| text.get(a..b)?.parse::<i64>().ok();
+    let (y, m, d, hh, mm, ss) = (n(0, 4)?, n(5, 7)?, n(8, 10)?, n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86400) + hh * 3600 + mm * 60 + ss) * 1000)
+}
+
+/// Copies the Electron database the first time (never moves it), so every saved "before" value
+/// stays restorable after the switch to Rust.
+fn migrate(target: &Path) {
+    if target.exists() {
+        return;
+    }
+    let Ok(appdata) = std::env::var("APPDATA") else { return };
+    let candidates = [
+        PathBuf::from(&appdata).join("bearperformance").join("bearperformance.sqlite"),
+        PathBuf::from(&appdata).join("realoptimizer").join("realoptimizer.sqlite"),
+    ];
+    let Some(old) = candidates.iter().find(|p| p.exists()) else { return };
+    // Through SQLite's own backup so a WAL file next to the old database is folded in.
+    let copy = || -> rusqlite::Result<()> {
+        let source = Connection::open(old)?;
+        source.backup(rusqlite::MAIN_DB, target, None::<fn(rusqlite::backup::Progress)>)
+    };
+    if copy().is_err() {
+        let _ = std::fs::remove_file(target);
+    }
+}
+
+pub fn open(dir: &Path) -> Db {
+    let _ = std::fs::create_dir_all(dir);
+    let file = dir.join("bearperformance.sqlite");
+    migrate(&file);
+    let c = Connection::open(&file).expect("open database");
+    c.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
+         CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS games (path TEXT PRIMARY KEY, name TEXT NOT NULL, added TEXT NOT NULL);",
+    )
+    .expect("schema");
+    Arc::new(Mutex::new(c))
+}
+
+/// Saved preferences over the defaults.
+pub fn preferences(db: &Db) -> Value {
+    let row: Option<String> = db.lock().unwrap().query_row("SELECT settings FROM preferences WHERE id = 1", [], |r| r.get(0)).optional().ok().flatten();
+    let mut out = defaults();
+    if let Some(Value::Object(saved)) = row.and_then(|r| serde_json::from_str(&r).ok()) {
+        for (k, v) in saved {
+            out[k] = v;
+        }
+    }
+    out
+}
+
+/// Validates and stores the preferences (only known keys are kept).
+pub fn save_preferences(db: &Db, settings: &Value) -> Result<(), String> {
+    let ok = matches!(settings["language"].as_str(), Some("es" | "en"))
+        && matches!(settings["interval"].as_u64(), Some(1000 | 1500 | 3000 | 5000))
+        && BOOLEAN_SETTINGS.iter().all(|k| settings[*k].is_boolean());
+    if !ok {
+        return Err("invalid-preferences".into());
+    }
+    let mut keep = Map::new();
+    if let Value::Object(d) = defaults() {
+        for k in d.keys() {
+            keep.insert(k.clone(), settings[k].clone());
+        }
+    }
+    db.lock()
+        .unwrap()
+        .execute("INSERT OR REPLACE INTO preferences VALUES (1, ?1)", params![Value::Object(keep).to_string()])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub struct Game {
+    pub path: String,
+    pub name: String,
+    pub added: String,
+}
+
+pub fn games(db: &Db) -> Vec<Game> {
+    let c = db.lock().unwrap();
+    let mut stmt = c.prepare("SELECT path, name, added FROM games ORDER BY added").unwrap();
+    stmt.query_map([], |r| Ok(Game { path: r.get(0)?, name: r.get(1)?, added: r.get(2)? })).unwrap().flatten().collect()
+}
+
+/// Adds a game; true if it was new.
+pub fn add_game(db: &Db, path: &str, name: &str) -> bool {
+    db.lock().unwrap().execute("INSERT OR IGNORE INTO games VALUES (?1, ?2, ?3)", params![path, name, now_iso()]).map(|n| n > 0).unwrap_or(false)
+}
+
+pub fn remove_game(db: &Db, path: &str) {
+    let _ = db.lock().unwrap().execute("DELETE FROM games WHERE path = ?1", params![path]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_round_trip() {
+        let now = now_iso();
+        assert_eq!(now.len(), 24);
+        assert_eq!(parse_iso("1970-01-01T00:00:00.000Z"), Some(0));
+        assert_eq!(parse_iso("2026-12-12T00:00:00.000Z"), Some(1_797_033_600_000));
+        let ms = parse_iso(&now).unwrap();
+        assert!(ms > 1_700_000_000_000);
+    }
+}

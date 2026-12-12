@@ -1,0 +1,231 @@
+//! Game Boost (port of boost.cjs). The Electron version ran a PowerShell watcher; here it is a native
+//! thread: every 3 s it looks for a known game. While one runs: game at High priority, known
+//! background apps at Below normal, the 0.5 ms timer, standby purges when free RAM runs low and the
+//! max performance power plan. Everything goes back when the game closes or the boost stops.
+
+use crate::engine::Engine;
+use crate::native::{self, PRIORITY_BELOW_NORMAL, PRIORITY_HIGH, PRIORITY_NORMAL};
+use crate::sys::power;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub const KNOWN_GAMES: &[&str] = &[
+    "cs2", "csgo", "valorant-win64-shipping", "fortniteclient-win64-shipping", "league of legends", "r5apex", "r5apex_dx12",
+    "robloxplayerbeta", "gta5", "gta5_enhanced", "overwatch", "rainbowsix", "rainbowsix_vulkan", "cod", "blackops6", "modernwarfare",
+    "eldenring", "dota2", "rocketleague", "pubg", "tslgame", "destiny2", "minecraft.windows", "javaw", "escapefromtarkov",
+    "rust", "deadbydaylight-win64-shipping", "thefinals", "marvel-win64-shipping", "helldivers2", "cyberpunk2077", "bf2042",
+    "warzone", "fallguys_client", "brawlhalla", "osu!", "paladins", "smite", "starrail", "genshinimpact", "zenlesszonezero",
+    "wuthering waves", "client-win64-shipping", "forzahorizon5", "witcher3", "baldursgate3", "bg3", "bg3_dx11", "palworld-win64-shipping",
+];
+
+pub const BACKGROUND: &[&str] = &[
+    "chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "onedrive", "dropbox", "teams", "ms-teams", "epicgameslauncher",
+    "steamwebhelper", "eadesktop", "widgets", "widgetservice", "phoneexperiencehost", "searchapp", "searchhost", "yourphone",
+    "googledrivefs", "adobecollabsync", "ccxprocess", "creative cloud", "skype", "whatsapp", "telegram", "spotify",
+];
+
+#[derive(Clone)]
+pub struct Options {
+    pub games: Vec<String>,
+    pub priority: bool,
+    pub lower_background: bool,
+    pub timer: bool,
+    pub standby: bool,
+    pub plan: bool,
+}
+
+#[derive(Default, Clone)]
+struct State {
+    running: bool,
+    session: Option<Value>,
+    purges: u32,
+    last_game: Option<String>,
+}
+
+/// Called with Some(game name) when a session starts, None when it ends.
+pub type Listener = Arc<dyn Fn(Option<String>) + Send + Sync>;
+
+pub struct Boost {
+    engine: Engine,
+    state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    listener: Listener,
+}
+
+fn stem(file: &str) -> String {
+    let lower = file.to_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
+}
+
+impl Boost {
+    pub fn new(engine: Engine, listener: Listener) -> Self {
+        Boost { engine, state: Arc::default(), stop: Arc::new(AtomicBool::new(false)), worker: Mutex::new(None), listener }
+    }
+
+    pub fn view(&self) -> Value {
+        let s = self.state.lock().unwrap();
+        json!({ "running": s.running, "session": s.session, "purges": s.purges, "lastGame": s.last_game })
+    }
+
+    pub fn running(&self) -> bool {
+        self.state.lock().unwrap().running
+    }
+
+    /// A plan switch left behind by a crash during a game goes back at the next start.
+    pub fn recover(&self) {
+        end_plan(&self.engine);
+    }
+
+    pub fn start(&self, options: Options) {
+        self.stop();
+        self.stop.store(false, Ordering::SeqCst);
+        self.state.lock().unwrap().running = true;
+        let (engine, state, stop, listener) = (self.engine.clone(), self.state.clone(), self.stop.clone(), self.listener.clone());
+        let handle = std::thread::spawn(move || watch(options, engine, state, stop, listener));
+        *self.worker.lock().unwrap() = Some(handle);
+    }
+
+    /// Stops the watcher and waits until it has put everything back.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.worker.lock().unwrap().take() {
+            let _ = handle.join();
+        }
+        let mut s = self.state.lock().unwrap();
+        s.running = false;
+        s.session = None;
+    }
+}
+
+fn begin_plan(engine: &Engine) {
+    let Ok(before) = power::active() else { return };
+    if engine.is_performance_plan(&before) {
+        return;
+    }
+    let Ok((id, created)) = engine.performance_plan() else { return };
+    if let Some(c) = &created {
+        engine.remember("performance-plan", Some(c));
+    }
+    if power::activate(&id).is_ok() {
+        engine.remember("boost-plan", Some(&json!({ "before": before, "after": id }).to_string()));
+    }
+}
+
+fn end_plan(engine: &Engine) {
+    let Some(saved) = engine.recall("boost-plan") else { return };
+    if let Ok(v) = serde_json::from_str::<Value>(&saved) {
+        if power::active().ok().as_deref() == v["after"].as_str() {
+            if let Some(before) = v["before"].as_str() {
+                let _ = power::activate(before);
+            }
+        }
+    }
+    engine.remember("boost-plan", None);
+}
+
+struct Session {
+    pid: u32,
+    timer: bool,
+    last_purge: Option<Instant>,
+}
+
+fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, listener: Listener) {
+    let games: HashSet<String> = KNOWN_GAMES.iter().map(|g| g.to_string()).chain(options.games.iter().map(|g| stem(g))).collect();
+    let background: HashSet<&str> = BACKGROUND.iter().copied().collect();
+    // pid -> priority it had before we lowered it
+    let mut lowered: HashMap<u32, u32> = HashMap::new();
+    let mut session: Option<Session> = None;
+
+    let lower = |procs: &[(u32, String)], lowered: &mut HashMap<u32, u32>| {
+        for (pid, file) in procs {
+            if lowered.contains_key(pid) || !background.contains(stem(file).as_str()) {
+                continue;
+            }
+            if native::priority(*pid) == Some(PRIORITY_NORMAL) && native::set_priority(*pid, PRIORITY_BELOW_NORMAL) {
+                lowered.insert(*pid, PRIORITY_NORMAL);
+            }
+        }
+    };
+    let end = |session: &mut Option<Session>, lowered: &mut HashMap<u32, u32>| {
+        for (pid, before) in lowered.drain() {
+            if native::priority(pid) == Some(PRIORITY_BELOW_NORMAL) {
+                native::set_priority(pid, before);
+            }
+        }
+        if let Some(s) = session.take() {
+            if s.timer {
+                native::timer(5000, false);
+            }
+            if options.plan {
+                end_plan(&engine);
+            }
+            state.lock().unwrap().session = None;
+            listener(None);
+        }
+    };
+
+    while !stop.load(Ordering::SeqCst) {
+        let procs = native::processes();
+        let mut closed = false;
+        match &mut session {
+            None => {
+                if let Some((pid, file)) = procs.iter().find(|(_, f)| games.contains(&stem(f))) {
+                    let name = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file).to_string();
+                    if options.priority {
+                        native::set_priority(*pid, PRIORITY_HIGH);
+                    }
+                    if options.lower_background {
+                        lower(&procs, &mut lowered);
+                    }
+                    let timer = options.timer.then(|| native::timer(5000, true));
+                    if options.plan {
+                        begin_plan(&engine);
+                    }
+                    {
+                        let mut s = state.lock().unwrap();
+                        s.session = Some(json!({ "game": name, "since": crate::store::now_iso(), "lowered": lowered.len(), "timer": timer }));
+                        s.last_game = Some(name.clone());
+                        s.purges = 0;
+                    }
+                    listener(Some(name));
+                    session = Some(Session { pid: *pid, timer: timer.is_some(), last_purge: None });
+                }
+            }
+            Some(s) => {
+                if !procs.iter().any(|(pid, _)| *pid == s.pid) {
+                    closed = true;
+                } else {
+                    if options.lower_background {
+                        lower(&procs, &mut lowered);
+                    }
+                    let due = s.last_purge.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
+                    if options.standby && due {
+                        if let Some([free, standby, _]) = native::memory_lists() {
+                            if standby >= 1 << 30 && free < 1024 << 20 {
+                                native::purge_standby();
+                                s.last_purge = Some(Instant::now());
+                                state.lock().unwrap().purges += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if closed {
+            end(&mut session, &mut lowered);
+        }
+        // Sleep 3 s in small steps so a stop is quick.
+        for _ in 0..30 {
+            if stop.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    end(&mut session, &mut lowered);
+}
