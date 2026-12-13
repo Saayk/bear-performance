@@ -17,6 +17,7 @@ import Processes from './pages/Processes.jsx'
 import System from './pages/System.jsx'
 import Restore from './pages/Restore.jsx'
 import Settings from './pages/Settings.jsx'
+import Welcome from './Welcome.jsx'
 
 const PAGES = [
   ['overview', 'Resumen', 'Overview', Overview],
@@ -34,7 +35,7 @@ const PAGES = [
 const SETTINGS = ['settings', 'Ajustes', 'Settings', Settings]
 const ALL = [...PAGES, SETTINGS]
 
-const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, version: '', admin: null, effects: false }
+const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, version: '', admin: null, effects: false }
 
 /** Tabs along the top with a silver pill that slides to the active one. */
 function Tabs({ page, setPage, t }) {
@@ -50,7 +51,7 @@ function Tabs({ page, setPage, t }) {
     return () => window.removeEventListener('resize', place)
   }, [place])
   const tab = ([id, es, en]) => (
-    <button key={id} className="tab" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
+    <button key={id} data-tab={id} className="tab" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
       <Icon name={id} />{t(es, en)}
     </button>
   )
@@ -93,7 +94,8 @@ function App() {
   const [samples, setSamples] = useState([])
   const t = useCallback((es, en) => (prefs.language === 'en' ? en : es), [prefs.language])
 
-  useEffect(() => { call('preferences').then(setPrefs).catch(() => undefined) }, [])
+  const [welcome, setWelcome] = useState(false)
+  useEffect(() => { call('preferences').then((p) => { setPrefs(p); if (!p.onboarded) setWelcome(true) }).catch(() => undefined) }, [])
   useEffect(() => {
     const root = document.documentElement
     root.lang = prefs.language
@@ -129,7 +131,7 @@ function App() {
   const live = samples.at(-1)
 
   return (
-    <AppContext.Provider value={{ prefs, savePrefs, samples, live, navigate: setPage, openLink }}>
+    <AppContext.Provider value={{ prefs, savePrefs, samples, live, navigate: setPage, openLink, showWelcome: () => setWelcome(true) }}>
       <div className="shell">
         <header className="titlebar" data-tauri-drag-region>
           <div className="brand">
@@ -163,6 +165,7 @@ function App() {
           <button className="link heart" onClick={() => openLink('github')}><Icon name="heart" />{t('Apoyar', 'Support')}</button>
           <button className="link discord" onClick={() => openLink('discord')}><Icon name="discord" />Discord</button>
         </footer>
+        {welcome && <Welcome onClose={() => setWelcome(false)} />}
       </div>
     </AppContext.Provider>
   )

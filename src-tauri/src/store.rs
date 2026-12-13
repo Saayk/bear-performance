@@ -11,7 +11,7 @@ pub type Db = Arc<Mutex<Connection>>;
 
 pub const BOOLEAN_SETTINGS: &[&str] = &[
     "motion", "tray", "notifications", "startup", "boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "autoClean", "restorePoint",
-    "transparency", "autoUpdate", "boostServices",
+    "transparency", "autoUpdate", "boostServices", "onboarded",
 ];
 
 pub fn defaults() -> Value {
@@ -19,7 +19,7 @@ pub fn defaults() -> Value {
         "language": "es", "interval": 1500, "motion": true, "tray": true, "notifications": true,
         "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
         "autoClean": false, "restorePoint": true,
-        "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024
+        "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false
     })
 }
 

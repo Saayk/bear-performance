@@ -287,3 +287,44 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .settings-row span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .about { display: flex; align-items: center; gap: 18px; }
 .about img { width: 64px; height: 64px; filter: drop-shadow(0 4px 18px rgba(195, 203, 216, 0.25)); }
+
+/* ---------- Welcome + tour ---------- */
+.welcome { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 30%, rgba(190, 24, 38, .16), transparent 60%), rgba(6, 7, 9, .82); backdrop-filter: blur(14px); animation: fade-in .35s var(--ease); }
+.welcome-card { width: min(640px, 100%); text-align: center; display: grid; gap: 14px; padding: 34px 36px 28px; border-radius: 22px; border: 1px solid var(--line, rgba(255,255,255,.09)); background: linear-gradient(180deg, rgba(30, 32, 38, .92), rgba(16, 17, 21, .94)); box-shadow: 0 40px 120px -30px rgba(0, 0, 0, .8), 0 0 0 1px rgba(255, 255, 255, .03) inset; animation: pop-in .45s var(--ease); }
+.welcome-card h1 { font-size: 26px; margin: 0; letter-spacing: -.02em; }
+.welcome-card h2 { font-size: 20px; margin: 0 0 4px; }
+.welcome-card p { margin: 0; color: var(--text-2, #b8bfcc); line-height: 1.55; }
+.welcome-logo { width: 132px; margin: 0 auto 4px; filter: drop-shadow(0 18px 30px rgba(190, 24, 38, .35)); animation: bear-float 6s ease-in-out infinite; }
+.welcome-logo.small { width: 84px; }
+.welcome .lang { display: flex; gap: 8px; justify-content: center; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
+.choice { display: grid; gap: 4px; justify-items: start; text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(255, 255, 255, .03); color: inherit; font: inherit; cursor: pointer; transition: border-color .2s, background .2s, transform .2s var(--ease); }
+.choice svg { width: 20px; height: 20px; color: var(--steel, #8a95a8); }
+.choice strong { font-size: 14.5px; }
+.choice span { font-size: 12.5px; color: var(--text-3, #8b93a3); line-height: 1.45; }
+.choice:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, .18); }
+.choice.on { border-color: rgba(223, 228, 236, .55); background: linear-gradient(180deg, rgba(223, 228, 236, .1), rgba(190, 24, 38, .06)); box-shadow: 0 0 0 1px rgba(223, 228, 236, .2) inset; }
+.choice.on svg { color: #f4f6f8; }
+.choice.small { padding: 8px 18px; border-radius: 999px; }
+.welcome-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; text-align: left; padding: 6px 2px; }
+.welcome-opts .opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13.5px; }
+.welcome-spin { display: grid; place-items: center; height: 72px; }
+.welcome-spin .spinner, .welcome-spin svg { transform: scale(2.2); }
+.spot { position: fixed; z-index: 61; border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(6, 7, 9, .66), 0 0 0 2px rgba(223, 228, 236, .85), 0 0 26px 4px rgba(190, 24, 38, .35); transition: left .45s var(--ease), top .45s var(--ease), width .45s var(--ease), height .45s var(--ease); }
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tour-card { position: fixed; z-index: 62; left: 50%; top: 150px; transform: translateX(-50%); width: min(440px, calc(100% - 40px)); display: grid; gap: 10px; padding: 20px 22px 18px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: linear-gradient(180deg, rgba(32, 34, 40, .97), rgba(18, 19, 23, .97)); box-shadow: 0 30px 90px -20px rgba(0, 0, 0, .85); animation: pop-in .35s var(--ease); }
+.tour-card h3 { margin: 0; font-size: 18px; }
+.tour-card p { margin: 0; color: var(--text-2, #b8bfcc); line-height: 1.55; font-size: 14px; }
+.tour-head { display: flex; justify-content: space-between; align-items: center; }
+.tour-head .tag { font-size: 11px; letter-spacing: 1px; color: var(--text-3, #8b93a3); }
+.tour-dots { display: flex; gap: 6px; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .15); transition: width .3s var(--ease), background .3s; }
+.tour-dots i.on { width: 18px; background: #dfe4ec; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+.tour-card { animation-name: tour-in; }
+@keyframes tour-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes bear-float { 50% { transform: translateY(-6px); } }
+html.no-motion .welcome, html.no-motion .welcome-card, html.no-motion .tour-card, html.no-motion .welcome-logo { animation: none; }
+@media (max-width: 640px) { .choices, .welcome-opts { grid-template-columns: 1fr; } }
+.tour-head .link { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; padding: 4px 6px; border-radius: 7px; } .tour-head .link:hover { color: #f4f6f8; background: rgba(255,255,255,.06); }

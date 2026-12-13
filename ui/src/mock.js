@@ -1,7 +1,7 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Sample data for previewing the UI in a normal browser (never used inside the app).
 const GB = 1024 ** 3
-let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, version: '0.4.0', admin: true, effects: true }
+let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: false, version: '0.4.1', admin: true, effects: true }
 const T = (id, group, risk, recommended, reboot, es, en, state = 'off') => ({ id, group, risk, recommended, reboot, es, en, state, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
 const tweaks = [
   T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied'),

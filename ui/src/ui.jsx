@@ -89,7 +89,9 @@ const PATHS = {
   sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
   min: 'M2 6h8',
   max: 'M2 2h8v8H2z',
-  close: 'M2 2l8 8M10 2l-8 8'
+  close: 'M2 2l8 8M10 2l-8 8',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
+  clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
 }
 
 export function Icon({ name, ...props }) {

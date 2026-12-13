@@ -48,7 +48,7 @@ function Updates() {
 
 export default function Settings() {
   const t = useT()
-  const { prefs, savePrefs, openLink } = useApp()
+  const { prefs, savePrefs, openLink, showWelcome } = useApp()
   const set = (key, value) => savePrefs({ ...prefs, [key]: value })
 
   const toggles = [
@@ -107,6 +107,7 @@ export default function Settings() {
           <p className="sub">{t('Software libre bajo licencia MIT. Sin cuentas, sin anuncios y sin telemetría.', 'Free software under the MIT license. No accounts, no ads and no telemetry.')}</p>
         </div>
         <div className="row">
+          <button className="btn ghost" onClick={showWelcome}><Icon name="sparkle" />{t('Repetir bienvenida', 'Replay welcome')}</button>
           <button className="btn" onClick={() => openLink('github')}><Icon name="star" />{t('Apoyar en GitHub', 'Support on GitHub')}</button>
           <button className="btn primary" onClick={() => openLink('discord')}><Icon name="discord" />{t('Únete al Discord', 'Join the Discord')}</button>
         </div>
