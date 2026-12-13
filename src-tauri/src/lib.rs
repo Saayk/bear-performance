@@ -1,10 +1,14 @@
-//! Bear Performance: Windows optimization for gaming. Tauri app shell: commands the UI calls,
-//! native confirmations, tray, start with Windows and background tasks.
+//! Bear Performance — Windows optimization for gaming.
+//! by Bear Client · developed by Saayk · MIT License · github.com/Saayk/bear-performance
+//!
+//! Tauri app shell: commands the UI calls, native confirmations, tray, start with Windows,
+//! automatic updates and background tasks.
 
 mod boost;
 mod catalog;
 mod cleaner;
 mod engine;
+mod fps;
 mod games;
 mod monitor;
 mod native;
@@ -19,7 +23,7 @@ use cleaner::Cleaner;
 use engine::Engine;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use store::Db;
 use sys::Res;
@@ -31,6 +35,11 @@ use tauri_plugin_notification::NotificationExt;
 
 const TASK: &str = "Bear Performance";
 const OLD_TASKS: &[&str] = &["RealOptimizer"];
+const LINKS: &[(&str, &str)] = &[
+    ("discord", "https://discord.gg/bearclient"),
+    ("github", "https://github.com/Saayk/bear-performance"),
+    ("releases", "https://github.com/Saayk/bear-performance/releases"),
+];
 
 #[derive(Clone)]
 struct App {
@@ -41,6 +50,11 @@ struct App {
     admin: bool,
     startup: Arc<AtomicBool>,
     handle: AppHandle,
+    /// A downloaded and checked update waiting to be installed: (version, installer path).
+    update: Arc<Mutex<Option<(String, String)>>>,
+    updating: Arc<AtomicBool>,
+    /// Whether the window got the Mica backdrop (Windows 11), so the page can be translucent.
+    effects: Arc<AtomicBool>,
 }
 
 impl App {
@@ -86,19 +100,28 @@ impl App {
         dialog.blocking_show()
     }
 
+    fn boost_options(&self, extra: Option<String>) -> Options {
+        let p = self.prefs();
+        let mut games: Vec<String> = store::games(&self.db).into_iter().map(|g| g.path.rsplit('\\').next().unwrap_or(&g.path).to_string()).collect();
+        games.extend(extra);
+        Options {
+            games,
+            priority: p["boostPriority"] != false,
+            lower_background: p["boostBackground"] != false,
+            timer: p["boostTimer"] != false,
+            standby: p["boostStandby"] != false,
+            plan: p["boostPlan"] != false,
+            timer_res: p["boostTimerMs"].as_u64().unwrap_or(5000) as u32,
+            free_mb: p["boostFreeMb"].as_u64().unwrap_or(1024),
+            services: p["boostServices"] != false,
+        }
+    }
+
     fn sync_boost(&self) {
         let p = self.prefs();
         if p["boost"] == true {
             if !self.boost.running() {
-                let games = store::games(&self.db).into_iter().map(|g| g.path.rsplit('\\').next().unwrap_or(&g.path).to_string()).collect();
-                self.boost.start(Options {
-                    games,
-                    priority: p["boostPriority"] != false,
-                    lower_background: p["boostBackground"] != false,
-                    timer: p["boostTimer"] != false,
-                    standby: p["boostStandby"] != false,
-                    plan: p["boostPlan"] != false,
-                });
+                self.boost.start(self.boost_options(None));
             }
         } else if self.boost.running() {
             self.boost.stop();
@@ -117,7 +140,24 @@ impl App {
         p["version"] = json!(env!("CARGO_PKG_VERSION"));
         p["admin"] = json!(self.admin);
         p["startup"] = json!(self.startup.load(Ordering::SeqCst));
+        p["effects"] = json!(self.effects.load(Ordering::SeqCst));
         p
+    }
+
+    /// Starts the silent installer helper and closes the app (once).
+    fn install_pending(&self) -> bool {
+        let Some((_, path)) = self.update.lock().unwrap().clone() else { return false };
+        if self.updating.swap(true, Ordering::SeqCst) {
+            return true;
+        }
+        if updates::apply(&path).is_err() {
+            self.updating.store(false, Ordering::SeqCst);
+            return false;
+        }
+        self.boost.stop();
+        fps::stop();
+        self.handle.exit(0);
+        true
     }
 
     fn games_view(&self) -> Value {
@@ -188,7 +228,14 @@ fn preferences(app: S) -> Value {
 async fn save_preferences(app: S<'_>, settings: Value) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
+        let before = a.prefs();
         store::save_preferences(&a.db, &settings)?;
+        // Changed Game Boost options apply right away, not at the next start.
+        let after = a.prefs();
+        let tuned = ["boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices", "boostTimerMs", "boostFreeMb"].iter().any(|k| before[*k] != after[*k]);
+        if tuned {
+            a.restart_boost();
+        }
         if let Some(on) = settings["startup"].as_bool() {
             if on != a.startup.load(Ordering::SeqCst) && !cfg!(debug_assertions) {
                 set_task(on)?;
@@ -367,18 +414,119 @@ fn memory() -> Value {
 }
 
 #[tauri::command]
-async fn check_update() -> Res<Value> {
-    blocking(|| updates::check(env!("CARGO_PKG_VERSION"))).await
+async fn check_update(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let mut info = updates::check(env!("CARGO_PKG_VERSION"))?;
+        info["ready"] = json!(a.update.lock().unwrap().as_ref().map(|u| u.0.clone()));
+        Ok(info)
+    })
+    .await
 }
 
-/// Downloads and starts the new installer, then closes Bear Performance so it can be replaced.
+#[tauri::command]
+fn update_status(app: S) -> Value {
+    json!({ "ready": app.update.lock().unwrap().as_ref().map(|u| u.0.clone()), "current": env!("CARGO_PKG_VERSION") })
+}
+
+/// Downloads (unless already done) and installs the new version silently; the app reopens itself.
 #[tauri::command]
 async fn install_update(app: S<'_>) -> Res<()> {
-    blocking(|| updates::install(env!("CARGO_PKG_VERSION"))).await?;
-    let handle = app.handle.clone();
-    app.boost.stop();
-    handle.exit(0);
-    Ok(())
+    let a = app.inner().clone();
+    blocking(move || {
+        if a.update.lock().unwrap().is_none() {
+            let ready = updates::download(env!("CARGO_PKG_VERSION"))?;
+            *a.update.lock().unwrap() = Some(ready);
+        }
+        if a.install_pending() {
+            Ok(())
+        } else {
+            Err("update-run".into())
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+fn open_link(id: String) -> Res<()> {
+    let (_, url) = LINKS.iter().find(|(k, _)| *k == id).ok_or("invalid-link")?;
+    if native::open_url(url) {
+        Ok(())
+    } else {
+        Err("open-failed".into())
+    }
+}
+
+// --- FPS --------------------------------------------------------------------------------------------
+
+#[tauri::command]
+async fn fps_live() -> Res<Value> {
+    blocking(|| {
+        fps::start()?;
+        Ok(fps::live())
+    })
+    .await
+}
+
+fn process_name(pid: u32) -> Res<String> {
+    native::processes().into_iter().find(|(p, _)| *p == pid).map(|(_, exe)| exe).ok_or_else(|| "fps-game-closed".to_string())
+}
+
+fn game_label(exe: &str) -> String {
+    exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string()
+}
+
+/// Measures one game for `seconds` as it is right now and saves the result.
+#[tauri::command]
+async fn fps_measure(app: S<'_>, pid: u32, seconds: u64) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let exe = process_name(pid)?;
+        let stats = fps::record(pid, seconds.clamp(10, 120))?;
+        let id = store::add_fps_run(&a.db, &game_label(&exe), "manual", &stats);
+        Ok(json!({ "id": id, "game": game_label(&exe), "stats": stats }))
+    })
+    .await
+}
+
+/// A/B test: the same game measured with Game Boost off, then on. Everything Game Boost changes is
+/// put back between both halves; afterwards Game Boost returns to what the settings say.
+#[tauri::command]
+async fn fps_compare(app: S<'_>, pid: u32, seconds: u64) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let exe = process_name(pid)?;
+        let seconds = seconds.clamp(10, 120);
+        a.boost.stop();
+        std::thread::sleep(Duration::from_secs(2));
+        let off = fps::record(pid, seconds);
+        let on = off.as_ref().ok().map(|_| {
+            a.boost.start(a.boost_options(Some(exe.clone())));
+            // The watcher looks every 3 s; give it time to boost the game before measuring.
+            std::thread::sleep(Duration::from_secs(5));
+            fps::record(pid, seconds)
+        });
+        a.boost.stop();
+        a.sync_boost();
+        let off = off?;
+        let on = on.ok_or("fps-no-frames")??;
+        let game = game_label(&exe);
+        store::add_fps_run(&a.db, &game, "off", &off);
+        store::add_fps_run(&a.db, &game, "on", &on);
+        Ok(json!({ "game": game, "off": off, "on": on }))
+    })
+    .await
+}
+
+#[tauri::command]
+fn fps_history(app: S) -> Value {
+    Value::Array(store::fps_runs(&app.db))
+}
+
+#[tauri::command]
+fn fps_clear(app: S) -> Value {
+    store::clear_fps_runs(&app.db);
+    Value::Array(Vec::new())
 }
 
 #[tauri::command]
@@ -537,6 +685,34 @@ fn build_tray(handle: &AppHandle, prefs: &Value) -> tauri::Result<TrayIcon> {
     Ok(tray)
 }
 
+/// Automatic updates: checks a minute after start and every 6 hours. A checked installer is
+/// installed when the window is closed to the tray and no game is running; otherwise the page
+/// shows it and it goes in at the next exit.
+fn update_loop(a: App) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(60));
+        let mut last_check: Option<std::time::Instant> = None;
+        loop {
+            if a.prefs()["autoUpdate"] == true {
+                let due = last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(6 * 3600));
+                if due && a.update.lock().unwrap().is_none() {
+                    last_check = Some(std::time::Instant::now());
+                    if let Ok((version, path)) = updates::download(env!("CARGO_PKG_VERSION")) {
+                        a.notify(&format!("Bear Performance {version} listo para instalar."), &format!("Bear Performance {version} is ready to install."));
+                        *a.update.lock().unwrap() = Some((version, path));
+                    }
+                }
+                let hidden = a.handle.get_webview_window("main").is_none_or(|w| !w.is_visible().unwrap_or(false));
+                let playing = a.boost.view()["session"].is_object();
+                if hidden && !playing && a.update.lock().unwrap().is_some() {
+                    a.install_pending();
+                }
+            }
+            std::thread::sleep(Duration::from_secs(600));
+        }
+    });
+}
+
 /// Startup work that may take a while: never blocks the window.
 fn background_start(a: App) {
     std::thread::spawn(move || {
@@ -585,6 +761,10 @@ pub fn run() {
                     }
                 }),
             ));
+            // Mica backdrop behind the translucent page (Windows 11; older Windows stays opaque).
+            let effects = handle.get_webview_window("main").is_some_and(|w| {
+                w.set_effects(tauri::window::EffectsBuilder::new().effect(tauri::window::Effect::Mica).build()).is_ok()
+            });
             let state = App {
                 cleaner: Arc::new(Cleaner::new(db.clone())),
                 db,
@@ -593,11 +773,17 @@ pub fn run() {
                 admin: native::is_admin(),
                 startup: Arc::new(AtomicBool::new(false)),
                 handle: handle.clone(),
+                update: Arc::new(Mutex::new(None)),
+                updating: Arc::new(AtomicBool::new(false)),
+                effects: Arc::new(AtomicBool::new(effects && native::windows_build() >= 22000)),
             };
             let prefs = state.prefs();
             build_tray(&handle, &prefs)?;
             app.manage(state.clone());
-            background_start(state);
+            background_start(state.clone());
+            if !cfg!(debug_assertions) {
+                update_loop(state);
+            }
             if !(hidden && prefs["tray"] == true) {
                 show_main(&handle);
             }
@@ -617,7 +803,8 @@ pub fn run() {
             preferences, save_preferences, snapshot, hardware, processes, drivers, device_issues, export_report,
             tweaks, apply_tweaks, restore_tweak, restore_all, clean_scan, clean, startup_list, startup_toggle,
             gateway, dns_benchmark, dns_apply, memory, purge_standby, games_list, add_game, detect_games,
-            optimize_game, optimize_all_games, restore_game, remove_game, check_update, install_update
+            optimize_game, optimize_all_games, restore_game, remove_game, check_update, install_update,
+            update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear
         ])
         .build(tauri::generate_context!())
         .expect("Bear Performance failed to start")
@@ -625,6 +812,13 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 if let Some(app) = handle.try_state::<App>() {
                     app.boost.stop();
+                    fps::stop();
+                    // A downloaded update goes in when the user quits.
+                    if app.prefs()["autoUpdate"] == true && !app.updating.load(Ordering::SeqCst) {
+                        if let Some((_, path)) = app.update.lock().unwrap().clone() {
+                            let _ = updates::apply(&path);
+                        }
+                    }
                 }
             }
         });

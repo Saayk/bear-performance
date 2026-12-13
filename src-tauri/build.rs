@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Release builds ask Windows for administrator rights (every system tweak needs them). Debug builds
 // run as the current user so `npm run dev` works from a normal terminal: the UI then shows the
 // "not administrator" warning and system changes fail cleanly.

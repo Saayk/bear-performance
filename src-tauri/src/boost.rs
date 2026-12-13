@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Game Boost (port of boost.cjs). The Electron version ran a PowerShell watcher; here it is a native
 //! thread: every 3 s it looks for a known game. While one runs: game at High priority, known
 //! background apps at Below normal, the 0.5 ms timer, standby purges when free RAM runs low and the
@@ -36,6 +38,52 @@ pub struct Options {
     pub timer: bool,
     pub standby: bool,
     pub plan: bool,
+    /// Timer resolution in 100 ns units: 5000 = 0.5 ms, 10000 = 1 ms.
+    pub timer_res: u32,
+    /// Purge the standby list when free RAM drops under this many MB.
+    pub free_mb: u64,
+    /// Pause Windows Search, Windows Update, BITS and Delivery Optimization while playing.
+    pub services: bool,
+}
+
+/// Services that read the disk or the network in the background; paused during a game when allowed.
+pub const PAUSABLE: &[&str] = &["WSearch", "wuauserv", "BITS", "DoSvc"];
+
+fn sc(args: &[&str]) -> String {
+    crate::sys::run(&crate::sys::system32().join("sc.exe"), args, Duration::from_secs(10)).unwrap_or_default()
+}
+
+/// Stops the running ones and returns them, so they can be started again afterwards.
+fn pause_services() -> Vec<String> {
+    pause_listed(PAUSABLE)
+}
+
+/// Stops each running service of the list (waiting up to 10 s for it) and returns the ones stopped.
+pub fn pause_listed(names: &[&str]) -> Vec<String> {
+    let stopped: Vec<String> = names
+        .iter()
+        .filter(|name| sc(&["query", name]).contains("RUNNING"))
+        .filter(|name| {
+            let out = sc(&["stop", name]);
+            out.contains("STOP_PENDING") || out.contains("STOPPED")
+        })
+        .map(|n| n.to_string())
+        .collect();
+    let until = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < until && stopped.iter().any(|n| !sc(&["query", n]).contains("STOPPED")) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    stopped
+}
+
+fn resume_services(names: &[String]) {
+    resume_listed(names)
+}
+
+pub fn resume_listed(names: &[String]) {
+    for name in names {
+        sc(&["start", name]);
+    }
 }
 
 #[derive(Default, Clone)]
@@ -79,6 +127,10 @@ impl Boost {
     /// A plan switch left behind by a crash during a game goes back at the next start.
     pub fn recover(&self) {
         end_plan(&self.engine);
+        if let Some(saved) = self.engine.recall("boost-services") {
+            resume_services(&serde_json::from_str::<Vec<String>>(&saved).unwrap_or_default());
+            self.engine.remember("boost-services", None);
+        }
     }
 
     pub fn start(&self, options: Options) {
@@ -132,6 +184,7 @@ struct Session {
     pid: u32,
     timer: bool,
     last_purge: Option<Instant>,
+    paused: Vec<String>,
 }
 
 fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, listener: Listener) {
@@ -159,7 +212,11 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
         }
         if let Some(s) = session.take() {
             if s.timer {
-                native::timer(5000, false);
+                native::timer(options.timer_res, false);
+            }
+            resume_services(&s.paused);
+            if !s.paused.is_empty() {
+                engine.remember("boost-services", None);
             }
             if options.plan {
                 end_plan(&engine);
@@ -182,7 +239,11 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                     if options.lower_background {
                         lower(&procs, &mut lowered);
                     }
-                    let timer = options.timer.then(|| native::timer(5000, true));
+                    let timer = options.timer.then(|| native::timer(options.timer_res, true));
+                    let paused = if options.services { pause_services() } else { Vec::new() };
+                    if !paused.is_empty() {
+                        engine.remember("boost-services", Some(&json!(paused).to_string()));
+                    }
                     if options.plan {
                         begin_plan(&engine);
                     }
@@ -193,7 +254,7 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                         s.purges = 0;
                     }
                     listener(Some(name));
-                    session = Some(Session { pid: *pid, timer: timer.is_some(), last_purge: None });
+                    session = Some(Session { pid: *pid, timer: timer.is_some(), last_purge: None, paused });
                 }
             }
             Some(s) => {
@@ -206,7 +267,7 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                     let due = s.last_purge.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
                     if options.standby && due {
                         if let Some([free, standby, _]) = native::memory_lists() {
-                            if standby >= 1 << 30 && free < 1024 << 20 {
+                            if standby >= 1 << 30 && free < options.free_mb << 20 {
                                 native::purge_standby();
                                 s.last_purge = Some(Instant::now());
                                 state.lock().unwrap().purges += 1;

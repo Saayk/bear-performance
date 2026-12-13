@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Live counters and the hardware inventory (port of monitor.cjs + windows.cjs). CPU and RAM come
 //! straight from Win32; GPU usage/temperature and the ACPI thermal zone are read in the background
 //! (nvidia-smi or Windows' own GPU engine counters) so a snapshot never waits on PowerShell.
@@ -46,6 +48,7 @@ fn nvidia() -> Option<(String, Option<f64>, Option<f64>)> {
 fn background() {
     let mut thermal_missing = false;
     let mut last_thermal = Instant::now() - Duration::from_secs(60);
+    let mut gpu_counter: Option<crate::native::GpuCounter> = None;
     loop {
         let reading = nvidia();
         let (model, mut usage, temp) = match reading {
@@ -53,16 +56,18 @@ fn background() {
             None => (None, None, None),
         };
         if usage.is_none() {
-            usage = sys::ps("$e = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop | Where-Object { $_.Name -like '*engtype_3D' }); ConvertTo-Json ([Math]::Min(100, [double]($e | Measure-Object UtilizationPercentage -Sum).Sum))", 20)
-                .ok()
-                .and_then(|v| v.as_f64());
+            // AMD / Intel (and NVIDIA without nvidia-smi): Windows' own GPU engine counters.
+            if gpu_counter.is_none() {
+                gpu_counter = crate::native::GpuCounter::open();
+            }
+            usage = gpu_counter.as_ref().and_then(|c| c.sample()).map(|u| u.round());
         }
         let thermal = if !thermal_missing && last_thermal.elapsed() >= Duration::from_secs(15) {
             last_thermal = Instant::now();
             let value = sys::ps("$z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1; ConvertTo-Json ([Math]::Round($z.CurrentTemperature / 10 - 273.15))", 20)
                 .ok()
                 .and_then(|v| v.as_f64())
-                .filter(|t| *t > 5.0 && *t < 125.0);
+                .filter(|t| *t > 20.0 && *t < 125.0);
             if value.is_none() {
                 thermal_missing = true;
             }
@@ -80,7 +85,7 @@ fn background() {
                 s.cpu_temperature = t;
             }
         }
-        std::thread::sleep(Duration::from_secs(7));
+        std::thread::sleep(Duration::from_secs(if gpu_counter.is_some() { 2 } else { 7 }));
     }
 }
 

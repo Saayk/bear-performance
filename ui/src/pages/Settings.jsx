@@ -1,10 +1,12 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useState } from 'react'
 import { call } from '../api.js'
-import { PageHead, Spinner, Switch, errorText, useApp, useT, useToast } from '../ui.jsx'
+import { Icon, PageHead, Spinner, Switch, errorText, useApp, useT, useToast } from '../ui.jsx'
 
 function Updates() {
   const t = useT()
   const toast = useToast()
+  const { prefs, savePrefs } = useApp()
   const [info, setInfo] = useState()
   const [busy, setBusy] = useState('')
 
@@ -23,31 +25,41 @@ function Updates() {
 
   return (
     <div className="card">
-      <div className="spread">
+      <div className="settings-row">
         <div>
-          <h3>{t('Actualizaciones', 'Updates')}</h3>
-          <p className="sub">{info?.newer ? t(`Versión ${info.latest} disponible.`, `Version ${info.latest} available.`) : t('Solo se comprueba cuando pulsas el botón. Se descarga de GitHub Releases.', 'Only checked when you press the button. Downloaded from GitHub Releases.')}</p>
+          <strong>{t('Actualizar automáticamente', 'Update automatically')}</strong>
+          <span>{t('Busca versiones nuevas en GitHub al abrir y cada 6 horas. Se instalan solas cuando no estás jugando y Bear Performance vuelve a abrirse.', 'Looks for new versions on GitHub at start and every 6 hours. They install on their own when you are not playing and Bear Performance opens again.')}</span>
+        </div>
+        <Switch label={t('Actualizar automáticamente', 'Update automatically')} checked={prefs.autoUpdate} onChange={(v) => savePrefs({ ...prefs, autoUpdate: v })} />
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>{info?.newer ? t(`Versión ${info.latest} disponible`, `Version ${info.latest} available`) : t(`Versión ${prefs.version}`, `Version ${prefs.version}`)}</strong>
+          <span>{t('Cada instalador se comprueba con la huella SHA-256 que publica GitHub antes de ejecutarse.', 'Every installer is checked against the SHA-256 digest GitHub publishes before it runs.')}</span>
         </div>
         {info?.newer
-          ? <button className="btn primary" disabled={!!busy} onClick={install}>{busy === 'install' && <Spinner />}{busy === 'install' ? t('Descargando…', 'Downloading…') : t('Descargar e instalar', 'Download and install')}</button>
-          : <button className="btn" disabled={!!busy} onClick={check}>{busy === 'check' && <Spinner />}{t('Buscar actualizaciones', 'Check for updates')}</button>}
+          ? <button className="btn primary" disabled={!!busy} onClick={install}>{busy === 'install' ? <Spinner /> : <Icon name="download" />}{busy === 'install' ? t('Descargando…', 'Downloading…') : t('Actualizar ahora', 'Update now')}</button>
+          : <button className="btn" disabled={!!busy} onClick={check}>{busy === 'check' ? <Spinner /> : <Icon name="refresh" />}{t('Buscar actualizaciones', 'Check for updates')}</button>}
       </div>
-      {info?.newer && info.notes && <pre className="muted small" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '12px 0 0' }}>{info.notes}</pre>}
+      {info?.newer && info.notes && <pre className="muted small" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '4px 0 0' }}>{info.notes}</pre>}
     </div>
   )
 }
 
 export default function Settings() {
   const t = useT()
-  const { prefs, savePrefs } = useApp()
+  const { prefs, savePrefs, openLink } = useApp()
   const set = (key, value) => savePrefs({ ...prefs, [key]: value })
 
   const toggles = [
     ['startup', 'Iniciar con Windows', 'Start with Windows', 'Arranca minimizado en la bandeja al iniciar sesión, para que Game Boost esté listo.', 'Starts minimized in the tray at sign-in so Game Boost is ready.'],
-    ['tray', 'Seguir en la bandeja al cerrar', 'Keep running in the tray when closed', 'Necesario para Game Boost y la limpieza automática.', 'Needed for Game Boost and automatic cleanup.'],
-    ['notifications', 'Notificaciones', 'Notifications', 'Avisos de Game Boost y de la limpieza automática.', 'Game Boost and automatic cleanup alerts.'],
+    ['tray', 'Seguir en la bandeja al cerrar', 'Keep running in the tray when closed', 'Necesario para Game Boost, la limpieza y las actualizaciones automáticas.', 'Needed for Game Boost, automatic cleanup and automatic updates.'],
+    ['notifications', 'Notificaciones', 'Notifications', 'Avisos de Game Boost, limpieza automática y actualizaciones.', 'Game Boost, automatic cleanup and update alerts.'],
     ['restorePoint', 'Punto de restauración antes de optimizar', 'Restore point before optimizing', 'Crea un punto de restauración de Windows antes de aplicar optimizaciones.', 'Creates a Windows restore point before applying optimizations.'],
-    ['autoClean', 'Limpieza automática semanal', 'Weekly automatic cleanup', 'Temporales, volcados y descargas de Windows Update, una vez por semana.', 'Temp files, crash dumps and Windows Update downloads, once a week.'],
+    ['autoClean', 'Limpieza automática semanal', 'Weekly automatic cleanup', 'Temporales, volcados y descargas de Windows Update, una vez por semana.', 'Temp files, crash dumps and Windows Update downloads, once a week.']
+  ]
+  const looks = [
+    ['transparency', 'Transparencias', 'Transparency', prefs.effects ? 'La ventana deja ver tu fondo de escritorio con el efecto Mica de Windows 11.' : 'Necesita Windows 11.', prefs.effects ? 'The window lets your desktop show through with the Windows 11 Mica effect.' : 'Needs Windows 11.', !prefs.effects],
     ['motion', 'Animaciones', 'Animations', 'Desactívalas si prefieres una interfaz sin movimiento.', 'Turn them off for a still interface.']
   ]
 
@@ -62,12 +74,6 @@ export default function Settings() {
             <option value="en">English</option>
           </select>
         </div>
-        <div className="settings-row">
-          <div><strong>{t('Frecuencia del monitor', 'Monitor refresh')}</strong><span>{t('Cada cuánto se actualizan CPU, GPU y RAM en el resumen.', 'How often CPU, GPU and RAM update on the overview.')}</span></div>
-          <select value={prefs.interval} onChange={(e) => set('interval', Number(e.target.value))}>
-            {[1000, 1500, 3000, 5000].map((ms) => <option key={ms} value={ms}>{ms / 1000} s</option>)}
-          </select>
-        </div>
         {toggles.map(([key, es, en, des, den]) => (
           <div className="settings-row" key={key}>
             <div><strong>{t(es, en)}</strong><span>{t(des, den)}</span></div>
@@ -75,12 +81,34 @@ export default function Settings() {
           </div>
         ))}
       </div>
+
+      <div className="card">
+        {looks.map(([key, es, en, des, den, disabled]) => (
+          <div className="settings-row" key={key}>
+            <div><strong>{t(es, en)}</strong><span>{t(des, den)}</span></div>
+            <Switch label={t(es, en)} checked={prefs[key] && !disabled} disabled={disabled} onChange={(v) => set(key, v)} />
+          </div>
+        ))}
+        <div className="settings-row">
+          <div><strong>{t('Frecuencia del monitor', 'Monitor refresh')}</strong><span>{t('Cada cuánto se actualizan CPU, GPU y RAM en el resumen.', 'How often CPU, GPU and RAM update on the overview.')}</span></div>
+          <select value={prefs.interval} onChange={(e) => set('interval', Number(e.target.value))}>
+            {[1000, 1500, 3000, 5000].map((ms) => <option key={ms} value={ms}>{ms / 1000} s</option>)}
+          </select>
+        </div>
+      </div>
+
       <Updates />
+
       <div className="card about">
         <img src="/logo.png" alt="" />
-        <div>
-          <h3>Bear Performance {prefs.version}</h3>
-          <p className="sub">{t('por Bear Client · Software libre bajo licencia MIT. Sin cuentas, sin anuncios y sin telemetría.', 'by Bear Client · Free software under the MIT license. No accounts, no ads and no telemetry.')}</p>
+        <div style={{ flex: 1 }}>
+          <h3 className="metal" style={{ fontSize: 18 }}>Bear Performance {prefs.version}</h3>
+          <p className="sub">{t('por Bear Client · desarrollado por Saayk', 'by Bear Client · developed by Saayk')}</p>
+          <p className="sub">{t('Software libre bajo licencia MIT. Sin cuentas, sin anuncios y sin telemetría.', 'Free software under the MIT license. No accounts, no ads and no telemetry.')}</p>
+        </div>
+        <div className="row">
+          <button className="btn" onClick={() => openLink('github')}><Icon name="star" />{t('Apoyar en GitHub', 'Support on GitHub')}</button>
+          <button className="btn primary" onClick={() => openLink('discord')}><Icon name="discord" />{t('Únete al Discord', 'Join the Discord')}</button>
         </div>
       </div>
     </div>

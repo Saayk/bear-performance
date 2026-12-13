@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useEffect, useState } from 'react'
 import { call } from '../api.js'
 import { Icon, PageHead, Spinner, Switch, errorText, useApp, useCommand, useT, useToast } from '../ui.jsx'
@@ -29,7 +30,8 @@ export default function Gaming() {
     ['boostBackground', 'Bajar apps de fondo', 'Lower background apps', 'Navegadores, Discord, OneDrive… pasan a prioridad baja mientras juegas.', 'Browsers, Discord, OneDrive… drop to low priority while you play.'],
     ['boostTimer', 'Temporizador de 0,5 ms', '0.5 ms timer', 'Frame pacing más estable. Necesita el tweak «Resolución de temporizador global» en Windows 11.', 'Steadier frame pacing. Needs the "Global timer resolution" tweak on Windows 11.'],
     ['boostStandby', 'Vaciar memoria en espera', 'Purge standby memory', 'Si la RAM libre baja de 1 GB, libera la lista standby (como ISLC).', 'When free RAM drops under 1 GB, empties the standby list (like ISLC).'],
-    ['boostPlan', 'Plan de máximo rendimiento al jugar', 'Max performance plan while playing', 'Vuelve a tu plan de energía al salir.', 'Back to your power plan afterwards.']
+    ['boostPlan', 'Plan de máximo rendimiento al jugar', 'Max performance plan while playing', 'Vuelve a tu plan de energía al salir.', 'Back to your power plan afterwards.'],
+    ['boostServices', 'Pausar servicios en segundo plano', 'Pause background services', 'Windows Search, Windows Update, BITS y Optimización de distribución se detienen mientras juegas y vuelven al salir: menos uso de disco y de red.', 'Windows Search, Windows Update, BITS and Delivery Optimization stop while you play and come back afterwards: less disk and network use.']
   ]
   const session = data?.boost?.session
 
@@ -58,6 +60,19 @@ export default function Gaming() {
               <Switch label={t(es, en)} checked={prefs[key]} onChange={(v) => savePrefs({ ...prefs, [key]: v })} />
             </div>
           ))}
+          <div className="settings-row">
+            <div><strong>{t('Resolución del temporizador', 'Timer resolution')}</strong><span>{t('0,5 ms da el frame pacing más estable; 1 ms gasta algo menos de CPU.', '0.5 ms gives the steadiest frame pacing; 1 ms uses a little less CPU.')}</span></div>
+            <select value={prefs.boostTimerMs} disabled={!prefs.boostTimer} onChange={(e) => savePrefs({ ...prefs, boostTimerMs: Number(e.target.value) })}>
+              <option value={5000}>0,5 ms</option>
+              <option value={10000}>1 ms</option>
+            </select>
+          </div>
+          <div className="settings-row">
+            <div><strong>{t('Vaciar la RAM en espera cuando la libre baje de', 'Purge standby RAM when free memory drops under')}</strong><span>{t('Más alto si tu juego tironea con mucha RAM ocupada; 1 GB va bien en casi todos los PC.', 'Higher if your game stutters with RAM nearly full; 1 GB suits almost every PC.')}</span></div>
+            <select value={prefs.boostFreeMb} disabled={!prefs.boostStandby} onChange={(e) => savePrefs({ ...prefs, boostFreeMb: Number(e.target.value) })}>
+              {[512, 1024, 2048, 4096].map((mb) => <option key={mb} value={mb}>{mb >= 1024 ? mb / 1024 + ' GB' : mb + ' MB'}</option>)}
+            </select>
+          </div>
         </div>
       </div>
 

@@ -1,8 +1,8 @@
 [package]
 name = "bear-performance"
-version = "0.3.0"
-description = "Bear Performance by Bear Client: Windows optimization for gaming"
-authors = ["Bear Client"]
+version = "0.4.0"
+description = "Bear Performance by Bear Client, developed by Saayk: Windows optimization for gaming"
+authors = ["Bear Client", "Saayk"]
 license = "MIT"
 edition = "2021"
 

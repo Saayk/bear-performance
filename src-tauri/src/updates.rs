@@ -1,6 +1,9 @@
-//! Updates from the project's GitHub Releases. Only runs when the user presses
-//! "Check for updates": no background checks, no other network calls.
-//! The installer is checked against the SHA-256 digest GitHub publishes for every release asset.
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
+//! Updates from the project's GitHub Releases (github.com/Saayk/bear-performance).
+//! With "automatic updates" on, the app checks at start and every few hours, downloads the new
+//! installer, checks it against the SHA-256 digest GitHub publishes for it and installs it silently
+//! when you are not playing, then opens again. It can be turned off in Settings.
 
 use crate::sys::{self, Res};
 use serde_json::{json, Value};
@@ -41,8 +44,8 @@ pub fn check(current: &str) -> Res<Value> {
     }))
 }
 
-/// Downloads the installer of the latest release, checks it and starts it. Returns once it is running.
-pub fn install(current: &str) -> Res<()> {
+/// Downloads the installer of the latest release and checks it. Returns (version, path).
+pub fn download(current: &str) -> Res<(String, String)> {
     let info = check(current)?;
     if info["newer"] != true {
         return Err("update-none".into());
@@ -70,9 +73,23 @@ pub fn install(current: &str) -> Res<()> {
         digest = sys::quote(&digest),
     );
     let file = sys::ps(&script, 700).map_err(|e| if e.contains("hash") || e.contains("size") { "update-corrupt".to_string() } else { "update-download".to_string() })?;
-    let path = file.as_str().ok_or("update-download")?;
-    std::process::Command::new(path).spawn().map_err(|e| format!("update-run: {e}"))?;
-    Ok(())
+    let path = file.as_str().ok_or("update-download")?.to_string();
+    Ok((info["latest"].as_str().unwrap_or("").to_string(), path))
+}
+
+/// Starts a helper that waits for Bear Performance to close, installs silently and opens the new
+/// version. The caller must exit right after.
+pub fn apply(installer: &str) -> Res<()> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let script = format!(
+        "Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue;
+         Start-Process -FilePath {installer} -ArgumentList '/S' -Wait;
+         Start-Process -FilePath {exe}",
+        pid = std::process::id(),
+        installer = sys::quote(installer),
+        exe = sys::quote(&exe.to_string_lossy()),
+    );
+    sys::spawn_ps(&script)
 }
 
 #[cfg(test)]

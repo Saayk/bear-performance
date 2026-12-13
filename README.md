@@ -1,7 +1,8 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Bear Performance"></p>
 
 <h1 align="center">Bear Performance</h1>
-<p align="center">Optimizador de Windows para gaming · Windows optimization for gaming<br>by <b>Bear Client</b> · MIT</p>
+<p align="center">Optimizador de Windows para gaming · Windows optimization for gaming<br>by <b>Bear Client</b> · desarrollado por / developed by <b>Saayk</b> · MIT</p>
+<p align="center"><a href="https://discord.gg/bearclient">Discord</a> · <a href="https://github.com/Saayk/bear-performance/releases/latest">Descargar / Download</a></p>
 
 ---
 
@@ -12,6 +13,18 @@ anuncios y sin telemetría.
 **EN** — Bear Performance tunes Windows for gaming: power plan, input lag, GPU, network, services,
 cleanup, standby memory and a Game Boost that gets the PC ready when a game opens. No accounts, no
 ads and no telemetry.
+
+## Novedades 0.4.0 / What's new
+
+- **Medidor de FPS / FPS meter**: cuenta los fotogramas de cualquier juego (DirectX/Vulkan vía ETW, sin inyectarse) con FPS medios, 1% y 0,1% mínimos.
+  Counts frames of any game (DirectX/Vulkan through ETW, no injection) with average, 1% and 0.1% lows.
+- **Prueba con y sin Bear Performance / A/B test**: mide el juego con Game Boost apagado y encendido y muestra la ganancia; historial guardado.
+  Measures the game with Game Boost off and on and shows the gain; history is saved.
+- **Game Boost ajustable / Tunable Game Boost**: temporizador 0,5 o 1 ms, umbral de RAM libre, y pausa de Windows Search, Windows Update, BITS y Delivery Optimization mientras juegas (se reanudan al salir).
+- **5 optimizaciones nuevas / 5 new tweaks** (33 en total): Integridad de memoria, Widgets, Edge en segundo plano, indexador de búsqueda y transparencias de Windows.
+- **Actualización automática / Auto-update** desde GitHub Releases, con SHA-256 comprobado; se puede apagar en Ajustes.
+- **Interfaz nueva / New UI**: pestañas arriba, tema plateado, animaciones y transparencia Mica en Windows 11.
+- **Arreglos / Fixes**: uso de GPU en AMD e Intel, temperatura falsa de la placa, limpieza de la caché de Windows Update con el servicio detenido.
 
 ## Todo es reversible / Everything is reversible
 
@@ -37,16 +50,17 @@ stores it so **Restore** can put it back exactly. If a step fails, what was alre
 | `src-tauri/src/sys.rs` | The only layer that touches the registry, powercfg and PowerShell |
 | `src-tauri/src/native.rs` | Win32/NT calls (standby list, timer, priorities, counters) |
 | `src-tauri/src/boost.rs` | Game Boost watcher thread |
-| `src-tauri/src/updates.rs` | Manual update check from GitHub Releases (SHA-256 checked) |
+| `src-tauri/src/fps.rs` | FPS meter (ETW real-time session on DXGI/D3D9 Present events) |
+| `src-tauri/src/updates.rs` | Auto-update from GitHub Releases (SHA-256 checked) |
 | `ui/src/pages/` | One file per screen |
 
 ## Descargar / Download
 
 Descarga el instalador de la última versión en [Releases](https://github.com/Saayk/bear-performance/releases/latest).
-Ajustes → «Buscar actualizaciones» comprueba si hay una nueva (solo cuando pulsas el botón).
+Después se actualiza sola; puedes apagarlo en Ajustes → «Actualizar automáticamente».
 
 Get the installer from [Releases](https://github.com/Saayk/bear-performance/releases/latest).
-Settings → "Check for updates" looks for a new one (only when you press it).
+After that it updates itself; turn it off in Settings → "Update automatically".
 
 ## Desarrollo / Development
 
@@ -72,4 +86,7 @@ GitHub Actions builds the installer and publishes it to Releases; the version co
 
 ## Licencia / License
 
-[MIT](LICENSE) © 2026 Bear Client
+[MIT](LICENSE) © 2026 **Bear Client** y **Saayk**.
+
+¿Te sirve? Dale una ⭐ al repo y únete al [Discord de Bear Client](https://discord.gg/bearclient).
+Find it useful? Star the repo and join the [Bear Client Discord](https://discord.gg/bearclient).

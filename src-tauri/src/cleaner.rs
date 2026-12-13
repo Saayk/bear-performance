@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Disk cleanup (port of cleaner.cjs). Empties folders, never the folders themselves; skips files
 //! in use and symlinks/junctions. Categories marked keepRecent leave anything modified in the last hour.
 
@@ -209,9 +211,12 @@ impl Cleaner {
             if place.recycle {
                 let _ = sys::ps("Clear-RecycleBin -Force -ErrorAction SilentlyContinue; ConvertTo-Json $true", 60);
             } else {
+                // Windows Update keeps its downloads open while it runs: pause it (and BITS) first.
+                let paused = if place.id == "update-cache" { crate::boost::pause_listed(&["wuauserv", "BITS"]) } else { Vec::new() };
                 for path in expand(place).iter().filter(|p| p.exists()) {
                     empty(path, place.keep_recent);
                 }
+                crate::boost::resume_listed(&paused);
             }
             let (after, _) = measure_place(place);
             let bytes = before.saturating_sub(after);

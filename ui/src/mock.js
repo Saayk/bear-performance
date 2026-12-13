@@ -1,6 +1,7 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Sample data for previewing the UI in a normal browser (never used inside the app).
 const GB = 1024 ** 3
-let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, version: '0.3.0', admin: true }
+let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, version: '0.4.0', admin: true, effects: true }
 const T = (id, group, risk, recommended, reboot, es, en, state = 'off') => ({ id, group, risk, recommended, reboot, es, en, state, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
 const tweaks = [
   T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied'),
@@ -41,6 +42,13 @@ const data = {
   memory: () => ({ free: 9.2 * GB, standby: 11.8 * GB, modified: 0.3 * GB, total: 32 * GB }),
   check_update: () => ({ current: '0.3.0', latest: '0.4.0', newer: true, notes: '- Ejemplo de notas de la versión', asset: { name: 'Bear Performance_0.4.0_x64-setup.exe', size: 3.9e6 } }),
   install_update: () => null,
+  update_status: () => ({ ready: null, current: '0.4.0' }),
+  open_link: () => null,
+  fps_live: () => { t0 += 1; return { running: true, apps: [{ pid: 4412, exe: 'cs2.exe', name: 'cs2', fps: Math.round(238 + 14 * Math.sin(t0 / 2)), foreground: true }, { pid: 9120, exe: 'brave.exe', name: 'brave', fps: 60, foreground: false }] } },
+  fps_measure: () => ({ id: 9, game: 'cs2', stats: { frames: 7200, seconds: 30, avg: 241.3, low1: 168.2, low01: 121.5 } }),
+  fps_compare: () => ({ game: 'cs2', off: { frames: 6600, seconds: 30, avg: 219.4, low1: 131.7, low01: 88.2 }, on: { frames: 7200, seconds: 30, avg: 241.3, low1: 168.2, low01: 121.5 } }),
+  fps_history: () => [{ id: 3, created: '2026-12-12T16:00:00.000Z', game: 'cs2', label: 'on', stats: { avg: 241.3, low1: 168.2, low01: 121.5, seconds: 30 } }, { id: 2, created: '2026-12-12T15:59:00.000Z', game: 'cs2', label: 'off', stats: { avg: 219.4, low1: 131.7, low01: 88.2, seconds: 30 } }],
+  fps_clear: () => [],
   purge_standby: () => ({ status: 0, freed: 6.1 * GB }),
   games_list: () => games,
   add_game: () => games,

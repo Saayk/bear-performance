@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! SQLite state (same schema as the Electron version) and the preferences.
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -9,13 +11,15 @@ pub type Db = Arc<Mutex<Connection>>;
 
 pub const BOOLEAN_SETTINGS: &[&str] = &[
     "motion", "tray", "notifications", "startup", "boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "autoClean", "restorePoint",
+    "transparency", "autoUpdate", "boostServices",
 ];
 
 pub fn defaults() -> Value {
     json!({
         "language": "es", "interval": 1500, "motion": true, "tray": true, "notifications": true,
         "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
-        "autoClean": false, "restorePoint": true
+        "autoClean": false, "restorePoint": true,
+        "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024
     })
 }
 
@@ -82,7 +86,8 @@ pub fn open(dir: &Path) -> Db {
     c.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
          CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS games (path TEXT PRIMARY KEY, name TEXT NOT NULL, added TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS games (path TEXT PRIMARY KEY, name TEXT NOT NULL, added TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS fps_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT NOT NULL, game TEXT NOT NULL, label TEXT NOT NULL, stats TEXT NOT NULL);",
     )
     .expect("schema");
     Arc::new(Mutex::new(c))
@@ -104,6 +109,8 @@ pub fn preferences(db: &Db) -> Value {
 pub fn save_preferences(db: &Db, settings: &Value) -> Result<(), String> {
     let ok = matches!(settings["language"].as_str(), Some("es" | "en"))
         && matches!(settings["interval"].as_u64(), Some(1000 | 1500 | 3000 | 5000))
+        && matches!(settings["boostTimerMs"].as_u64(), Some(5000 | 10000))
+        && matches!(settings["boostFreeMb"].as_u64(), Some(512 | 1024 | 2048 | 4096))
         && BOOLEAN_SETTINGS.iter().all(|k| settings[*k].is_boolean());
     if !ok {
         return Err("invalid-preferences".into());
@@ -140,6 +147,29 @@ pub fn add_game(db: &Db, path: &str, name: &str) -> bool {
 
 pub fn remove_game(db: &Db, path: &str) {
     let _ = db.lock().unwrap().execute("DELETE FROM games WHERE path = ?1", params![path]);
+}
+
+/// Saves an FPS measurement (label: "off", "on" or "manual") and returns its id.
+pub fn add_fps_run(db: &Db, game: &str, label: &str, stats: &Value) -> i64 {
+    let c = db.lock().unwrap();
+    let _ = c.execute("INSERT INTO fps_runs (created, game, label, stats) VALUES (?1, ?2, ?3, ?4)", params![now_iso(), game, label, stats.to_string()]);
+    c.last_insert_rowid()
+}
+
+pub fn fps_runs(db: &Db) -> Vec<Value> {
+    let c = db.lock().unwrap();
+    let mut stmt = c.prepare("SELECT id, created, game, label, stats FROM fps_runs ORDER BY id DESC LIMIT 40").unwrap();
+    stmt.query_map([], |r| {
+        let stats: String = r.get(4)?;
+        Ok(json!({ "id": r.get::<_, i64>(0)?, "created": r.get::<_, String>(1)?, "game": r.get::<_, String>(2)?, "label": r.get::<_, String>(3)?, "stats": serde_json::from_str::<Value>(&stats).unwrap_or(Value::Null) }))
+    })
+    .unwrap()
+    .flatten()
+    .collect()
+}
+
+pub fn clear_fps_runs(db: &Db) {
+    let _ = db.lock().unwrap().execute("DELETE FROM fps_runs", []);
 }
 
 #[cfg(test)]

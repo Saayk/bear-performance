@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! The only layer that touches the registry, powercfg.exe and PowerShell (rule: nothing else calls
 //! those tools). Registry values use the same JSON shapes the Electron version stored, so changes it
 //! saved can still be restored: { exists, type: dword|qword|sz|expand|binary|multi, value }.
@@ -94,6 +96,21 @@ pub fn ps(script: &str, timeout_secs: u64) -> Res<Value> {
         return Ok(Value::Null);
     }
     serde_json::from_str(text).map_err(|e| format!("powershell-json: {e}"))
+}
+
+/// Starts a PowerShell script that keeps running after Bear Performance exits (no window, not waited on).
+pub fn spawn_ps(script: &str) -> Res<()> {
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    Command::new(powershell_exe())
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &base64(&utf16)])
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// A PowerShell single-quoted string literal.

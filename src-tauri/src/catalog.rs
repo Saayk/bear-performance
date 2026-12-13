@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Declarative tweak catalog, ported verbatim from the Electron catalog.cjs.
 //! Each tweak: id, group, risk, recommended, reboot, es/en [title, text] and its ops (JSON, the
 //! same shapes the engine stores, so old saved changes stay restorable).
@@ -193,6 +195,47 @@ pub fn tweaks() -> Vec<Tweak> {
             es: ["AMD Radeon: sin ULPS", "Apaga el estado de ultra bajo consumo de las Radeon (ULPS): la gráfica no tarda en «despertar» y se evitan pantallazos y bajones al alternar ventanas. Solo se aplica si el driver AMD lo tiene."],
             en: ["AMD Radeon: no ULPS", "Turns off the Radeon ultra-low power state (ULPS): the GPU wakes instantly and avoids black flashes and dips when switching windows. Only applied if the AMD driver has it."],
             ops: vec![json!({"kind":"displayValue","name":"EnableUlps","value":0})],
+        },
+        // --- Added in 0.4.0. Each one cites the Microsoft documentation it follows. ---
+        // Source: Microsoft Support, "Options to optimize gaming performance in Windows 11"
+        // (turn off Memory Integrity for gaming); Windows HVCI registry key documented in
+        // learn.microsoft.com/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity
+        Tweak {
+            id: "memory-integrity-off", group: "power", risk: "advanced", recommended: false, reboot: "restart",
+            es: ["Integridad de memoria (HVCI) apagada", "Microsoft recomienda apagarla para jugar: suele dar varios FPS más en CPU de gama media. Reduce una protección de seguridad de Windows; actívala de nuevo desde Restauración si lo necesitas."],
+            en: ["Memory integrity (HVCI) off", "Microsoft suggests turning it off for gaming: often several more FPS on mid-range CPUs. It lowers a Windows security protection; turn it back on from Restore whenever you need it."],
+            ops: vec![json!({"kind":"reg","key":"HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity","name":"Enabled","type":"dword","value":0})],
+        },
+        // Source: Policy CSP NewsAndInterests/AllowNewsAndInterests (learn.microsoft.com/windows/client-management/mdm/policy-csp-newsandinterests)
+        Tweak {
+            id: "widgets-off", group: "services", risk: "safe", recommended: true, reboot: "relogin",
+            es: ["Widgets de Windows apagados", "Quita el panel de noticias y el tiempo, que mantiene un navegador web abierto en segundo plano gastando RAM y CPU."],
+            en: ["Windows Widgets off", "Removes the news and weather board, which keeps a web view running in the background using RAM and CPU."],
+            ops: vec![json!({"kind":"reg","key":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh","name":"AllowNewsAndInterests","type":"dword","value":0})],
+        },
+        // Source: Microsoft Edge policies StartupBoostEnabled and BackgroundModeEnabled (learn.microsoft.com/deployedge/microsoft-edge-policies)
+        Tweak {
+            id: "edge-background-off", group: "services", risk: "safe", recommended: false, reboot: "none",
+            es: ["Edge sin procesos en segundo plano", "Edge deja de precargarse al iniciar Windows y de seguir abierto tras cerrarlo. Edge mostrará «administrado por tu organización»."],
+            en: ["Edge without background processes", "Edge stops preloading at sign-in and staying open after you close it. Edge will show \"managed by your organization\"."],
+            ops: vec![
+                json!({"kind":"reg","key":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge","name":"StartupBoostEnabled","type":"dword","value":0}),
+                json!({"kind":"reg","key":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge","name":"BackgroundModeEnabled","type":"dword","value":0}),
+            ],
+        },
+        // Source: Windows Search service (WSearch), learn.microsoft.com/windows/win32/search/-search-3x-wds-extidx-overview
+        Tweak {
+            id: "search-indexer-off", group: "services", risk: "advanced", recommended: false, reboot: "restart",
+            es: ["Indexador de búsqueda apagado", "Windows deja de indexar archivos en segundo plano: menos lecturas de disco y CPU. La búsqueda de archivos en el menú Inicio será más lenta."],
+            en: ["Search indexer off", "Windows stops indexing files in the background: less disk and CPU use. File search in the Start menu gets slower."],
+            ops: vec![json!({"kind":"service","name":"WSearch","start":4})],
+        },
+        // Source: Settings > Personalization > Colors > Transparency effects (value EnableTransparency)
+        Tweak {
+            id: "transparency-off", group: "gpu", risk: "safe", recommended: false, reboot: "none",
+            es: ["Efectos de transparencia apagados", "Barra de tareas y menús opacos: algo menos de trabajo para la GPU y el compositor de Windows."],
+            en: ["Transparency effects off", "Opaque taskbar and menus: a little less work for the GPU and the Windows compositor."],
+            ops: vec![json!({"kind":"reg","key":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize","name":"EnableTransparency","type":"dword","value":0})],
         },
     ]
 }

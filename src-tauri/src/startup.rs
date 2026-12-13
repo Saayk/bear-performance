@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Startup apps (port of startup.cjs): the same switch Task Manager uses (Explorer\StartupApproved),
 //! so anything turned off here shows as disabled in Task Manager too and can be turned back on there.
 

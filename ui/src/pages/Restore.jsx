@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useState } from 'react'
 import { call } from '../api.js'
 import { Icon, PageHead, Spinner, date, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'

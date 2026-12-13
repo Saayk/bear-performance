@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Finds installed Steam, Epic and Riot games (port of games.cjs).
 
 use crate::sys::reg;

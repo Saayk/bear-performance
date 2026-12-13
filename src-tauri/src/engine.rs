@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! The optimization engine (port of tweaks.cjs): expands a tweak into concrete operations for this
 //! PC, saves what each one replaces, applies it, checks Windows took it, and can put every value
 //! back exactly as it was. Rows in `tweak_changes` keep the Electron format: [{ op, prior, result }].

@@ -1,10 +1,12 @@
-import { Icon, Spark, bytes, uptime, useApp, useCommand, useT } from '../ui.jsx'
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
+import { Icon, Ring, Spark, bytes, uptime, useApp, useCommand, useCountUp, useT } from '../ui.jsx'
 
-function Metric({ label, value, unit, values, foot }) {
+function Metric({ icon, label, value, unit, values, foot }) {
+  const shown = useCountUp(value, 700)
   return (
-    <div className="metric">
-      <span className="label">{label}</span>
-      <div className="num">{value}<small>{unit}</small></div>
+    <div className="card metric">
+      <span className="label"><Icon name={icon} />{label}</span>
+      <div className="num">{shown == null ? '—' : Math.round(shown)}<small>{value == null ? '' : unit}</small></div>
       <Spark values={values} />
       <div className="foot">{foot}</div>
     </div>
@@ -29,31 +31,28 @@ export default function Overview() {
 
   return (
     <div className="page">
-      <div className="hero">
+      <div className="card hero">
+        <Ring value={score} label={t('Optimizado', 'Optimized')} />
         <div>
-          <div className="score">{score ?? '—'}<small>%</small></div>
-          <h3>
-            {score == null ? t('Analizando tu PC…', 'Analyzing your PC…')
-              : pending.length ? t(`${pending.length} mejoras recomendadas pendientes.`, `${pending.length} recommended improvements pending.`)
+          <h3>{score == null ? t('Analizando tu PC…', 'Analyzing your PC…') : pending.length ? t('Aún puedes ganar rendimiento', 'There is still performance to gain') : t('Tu PC está a tope', 'Your PC is fully tuned')}</h3>
+          <p className="sub">
+            {score == null ? t('Comprobando qué optimizaciones ya tiene Windows.', 'Checking which optimizations Windows already has.')
+              : pending.length ? (pending.length === 1 ? t('1 optimización recomendada lista para aplicar. Se puede deshacer.', '1 recommended optimization ready to apply. It can be undone.') : t(`${pending.length} optimizaciones recomendadas listas para aplicar. Todas se pueden deshacer.`, `${pending.length} recommended optimizations ready to apply. All of them can be undone.`))
                 : t('Todo lo recomendado está activo.', 'Everything recommended is on.')}
-          </h3>
-          <p className="muted small" style={{ margin: '4px 0 0' }}>
-            {prefs.boost ? t('Game Boost activo', 'Game Boost on') : t('Game Boost apagado', 'Game Boost off')}
-            {tweaks.data ? ' · ' + t(`${tweaks.data.changes.length} cambios reversibles`, `${tweaks.data.changes.length} reversible changes`) : ''}
           </p>
         </div>
         <div className="actions">
-          <button className="btn" onClick={() => navigate('gaming')}>Game Boost</button>
+          <button className="btn big" onClick={() => navigate('fps')}><Icon name="fps" />{t('Medir FPS', 'Measure FPS')}</button>
           <button className="btn primary big" onClick={() => navigate('optimize')}><Icon name="bolt" />{t('Optimizar', 'Optimize')}</button>
         </div>
       </div>
 
       <div className="grid three">
-        <Metric label="CPU" value={live?.cpu == null ? '—' : Math.round(live.cpu)} unit="%" values={samples.map((s) => s.cpu)}
+        <Metric icon="cpu" label="CPU" value={live?.cpu} unit="%" values={samples.map((s) => s.cpu)}
           foot={<><span>{temp(live?.cpuTemperature)}</span><span>{hw?.cores ? hw.cores + ' ' + t('hilos', 'threads') : ''}</span></>} />
-        <Metric label="GPU" value={live?.gpu == null ? '—' : Math.round(live.gpu)} unit={live?.gpu == null ? '' : '%'} values={samples.map((s) => s.gpu)}
+        <Metric icon="gpu" label="GPU" value={live?.gpu} unit="%" values={samples.map((s) => s.gpu)}
           foot={<span>{temp(live?.gpuTemperature)}</span>} />
-        <Metric label="RAM" value={live?.ram == null ? '—' : Math.round(live.ram)} unit="%" values={samples.map((s) => s.ram)}
+        <Metric icon="ram" label="RAM" value={live?.ram} unit="%" values={samples.map((s) => s.ram)}
           foot={<span>{bytes(live?.ramUsed)} / {bytes(live?.ramTotal)}</span>} />
       </div>
 
@@ -62,6 +61,19 @@ export default function Overview() {
         <div><span>{t('Gráfica', 'Graphics')}</span><strong title={gpuName}>{gpuName ?? '—'}</strong></div>
         <div><span>Windows</span><strong>{system ? system.Caption?.replace('Microsoft ', '') + ' · ' + system.BuildNumber : '—'}</strong></div>
         <div><span>{t('Encendido', 'Uptime')}</span><strong>{uptime(live?.uptime)}</strong></div>
+      </div>
+
+      <div className="grid two">
+        <button className="card metric" style={{ textAlign: 'left', cursor: 'pointer', color: 'inherit' }} onClick={() => navigate('gaming')}>
+          <span className="label"><Icon name="gaming" />Game Boost</span>
+          <strong style={{ fontSize: 15 }}>{prefs.boost ? t('Activo: prepara el PC cuando abres un juego', 'On: gets the PC ready when a game opens') : t('Apagado: actívalo para jugar con prioridad', 'Off: turn it on to play with priority')}</strong>
+          <span className="muted small">{t('Prioridad, temporizador de 0,5 ms, RAM libre y servicios en pausa.', 'Priority, 0.5 ms timer, free RAM and paused services.')}</span>
+        </button>
+        <button className="card metric" style={{ textAlign: 'left', cursor: 'pointer', color: 'inherit' }} onClick={() => navigate('restore')}>
+          <span className="label"><Icon name="restore" />{t('Todo reversible', 'Everything reversible')}</span>
+          <strong style={{ fontSize: 15 }}>{tweaks.data ? t(`${tweaks.data.changes.length} cambios activos`, `${tweaks.data.changes.length} active changes`) : '…'}</strong>
+          <span className="muted small">{t('Cada cambio guarda el valor anterior y se deshace con un clic.', 'Each change keeps the previous value and undoes in one click.')}</span>
+        </button>
       </div>
     </div>
   )

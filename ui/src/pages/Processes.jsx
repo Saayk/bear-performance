@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useMemo, useState } from 'react'
 import { Icon, PageHead, bytes, useCommand, useT } from '../ui.jsx'
 

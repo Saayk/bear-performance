@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Direct Win32 / NT calls: memory lists and standby purge (the calls ISLC and RAMMap use), the
 //! 0.5 ms system timer, process priorities, CPU/RAM counters and the administrator check.
 //! Replaces the C# helper the Electron version compiled through PowerShell at run time.
@@ -232,4 +234,167 @@ pub fn memory() -> (u64, u64) {
 
 pub fn uptime_seconds() -> u64 {
     unsafe { GetTickCount64() / 1000 }
+}
+
+// --- shell, foreground window, clock --------------------------------------------------------------
+
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(hwnd: HANDLE, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetForegroundWindow() -> HANDLE;
+    fn GetWindowThreadProcessId(hwnd: HANDLE, pid: *mut u32) -> u32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn QueryPerformanceFrequency(freq: *mut i64) -> i32;
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+}
+
+/// Opens an https link in the default browser. Only https URLs are accepted.
+pub fn open_url(url: &str) -> bool {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return false;
+    }
+    let (op, file) = (wide("open"), wide(url));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) > 32 }
+}
+
+/// Process id of the window in front (the game, while playing).
+pub fn foreground_pid() -> Option<u32> {
+    let mut pid = 0;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        GetWindowThreadProcessId(hwnd, &mut pid);
+    }
+    (pid != 0).then_some(pid)
+}
+
+/// High resolution clock ticks per second (the unit of ETW timestamps in our FPS session).
+pub fn qpc_frequency() -> i64 {
+    let mut f = 0;
+    unsafe { QueryPerformanceFrequency(&mut f) };
+    f.max(1)
+}
+
+pub fn qpc_now() -> i64 {
+    let mut c = 0;
+    unsafe { QueryPerformanceCounter(&mut c) };
+    c
+}
+
+#[repr(C)]
+struct OSVERSIONINFOW {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    csd: [u16; 128],
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32;
+}
+
+/// Windows build number (22000+ is Windows 11).
+pub fn windows_build() -> u32 {
+    let mut info = OSVERSIONINFOW { size: std::mem::size_of::<OSVERSIONINFOW>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
+    unsafe { RtlGetVersion(&mut info) };
+    info.build
+}
+
+// --- GPU usage through PDH (works for NVIDIA, AMD and Intel, in any Windows language) -----------
+
+#[link(name = "pdh")]
+extern "system" {
+    fn PdhOpenQueryW(source: *const u16, user: usize, query: *mut isize) -> u32;
+    fn PdhAddEnglishCounterW(query: isize, path: *const u16, user: usize, counter: *mut isize) -> u32;
+    fn PdhCollectQueryData(query: isize) -> u32;
+    fn PdhGetFormattedCounterArrayW(counter: isize, format: u32, size: *mut u32, count: *mut u32, items: *mut u8) -> u32;
+    fn PdhCloseQuery(query: isize) -> u32;
+}
+
+const PDH_FMT_DOUBLE: u32 = 0x0000_0200;
+const PDH_FMT_NOCAP100: u32 = 0x0000_8000;
+const PDH_MORE_DATA: u32 = 0x8000_07D2;
+
+/// "\GPU Engine(*engtype_3D)\Utilization Percentage" summed over every process, like Task Manager.
+pub struct GpuCounter {
+    query: isize,
+    counter: isize,
+}
+
+impl GpuCounter {
+    pub fn open() -> Option<Self> {
+        let mut query = 0;
+        let mut counter = 0;
+        let path = wide("\\GPU Engine(*engtype_3D)\\Utilization Percentage");
+        unsafe {
+            if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) != 0 {
+                PdhCloseQuery(query);
+                return None;
+            }
+            PdhCollectQueryData(query);
+        }
+        Some(GpuCounter { query, counter })
+    }
+
+    /// Usage since the previous call, 0–100.
+    pub fn sample(&self) -> Option<f64> {
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return None;
+            }
+            let (mut size, mut count) = (0u32, 0u32);
+            let status = PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &mut size, &mut count, std::ptr::null_mut());
+            if status != PDH_MORE_DATA || size == 0 {
+                return None;
+            }
+            let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+            if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &mut size, &mut count, buffer.as_mut_ptr() as *mut u8) != 0 {
+                return None;
+            }
+            // PDH_FMT_COUNTERVALUE_ITEM_W: name pointer (8), status (4), padding (4), double (8).
+            let base = buffer.as_ptr() as *const u8;
+            let mut total = 0.0;
+            for i in 0..count as usize {
+                let item = base.add(i * 24);
+                let status = std::ptr::read_unaligned(item.add(8) as *const u32);
+                if status == 0 {
+                    total += std::ptr::read_unaligned(item.add(16) as *const f64);
+                }
+            }
+            Some(total.clamp(0.0, 100.0))
+        }
+    }
+}
+
+impl Drop for GpuCounter {
+    fn drop(&mut self) {
+        unsafe { PdhCloseQuery(self.query) };
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    #[test]
+    fn gpu_counter_reads() {
+        let c = super::GpuCounter::open().expect("open");
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let v = c.sample();
+        println!("gpu usage: {v:?}");
+        assert!(v.is_some());
+    }
 }

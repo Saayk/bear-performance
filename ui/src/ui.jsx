@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Shared pieces: language, formatting, icons, small components and the toast system.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { call } from './api.js'
@@ -46,6 +47,10 @@ export function errorText(error, t) {
     'update-none': t('Ya tienes la última versión.', 'You already have the latest version.'),
     'update-download': t('La descarga falló. Inténtalo de nuevo.', 'The download failed. Try again.'),
     'update-corrupt': t('El instalador descargado no coincide con el publicado. No se ha ejecutado.', 'The downloaded installer does not match the published one. It was not run.'),
+    'update-run': t('No se pudo iniciar el instalador.', 'Could not start the installer.'),
+    'fps-admin': t('Medir FPS necesita que Bear Performance esté abierto como administrador.', 'Measuring FPS needs Bear Performance running as administrator.'),
+    'fps-no-frames': t('El juego no dibujó fotogramas durante la medición. Juega con él en primer plano mientras mide.', 'The game drew no frames while measuring. Keep playing it in front while it measures.'),
+    'fps-game-closed': t('El juego se cerró.', 'The game closed.'),
     'update-bad-asset': t('La versión publicada no tiene un instalador válido.', 'The published release has no valid installer.')
   }
   if (known[code]) return known[code]
@@ -77,6 +82,11 @@ const PATHS = {
   trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
   bolt: 'M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z',
   shield: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z',
+  fps: 'M12 14l4-5M3.5 18a10 10 0 1 1 17 0M12 14a1 1 0 1 0 0 .01',
+  heart: 'M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20z',
+  discord: 'M8.5 7.5a13 13 0 0 1 7 0M7 17c-1.6-.5-3-1.4-4-2.5.2-3.6 1.2-6.7 3-9.2A15 15 0 0 1 9.5 4l.5 1.2M17 17c1.6-.5 3-1.4 4-2.5-.2-3.6-1.2-6.7-3-9.2A15 15 0 0 0 14.5 4l-.5 1.2M8 16.2a12 12 0 0 0 8 0M9 12.5h.01M15 12.5h.01',
+  star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z',
+  sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
   min: 'M2 6h8',
   max: 'M2 2h8v8H2z',
   close: 'M2 2l8 8M10 2l-8 8'
@@ -104,18 +114,64 @@ export function Spinner() {
   return <span className="spinner" role="status" />
 }
 
-/** Thin line sparkline of 0–100 values. */
-export function Spark({ values }) {
+/** Line sparkline of 0–100 values (or any values with `max`). */
+export function Spark({ values, max = 100 }) {
   const w = 240
-  const h = 28
+  const h = 40
   const pts = values.length > 1 ? values : [0, 0]
   const step = w / Math.max(1, pts.length - 1)
-  const y = (v) => h - 2 - (Math.max(0, Math.min(100, v ?? 0)) / 100) * (h - 4)
+  const y = (v) => h - 3 - (Math.max(0, Math.min(max, v ?? 0)) / max) * (h - 6)
   const line = pts.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
   return (
     <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={line} fill="none" stroke="#a8efde" strokeOpacity="0.8" strokeWidth="1.25" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <defs>
+        <linearGradient id="sparkLine" x1="0" x2="1"><stop offset="0" stopColor="#8a95a8" /><stop offset="1" stopColor="#f4f6f8" /></linearGradient>
+        <linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#c3cbd8" stopOpacity="0.22" /><stop offset="1" stopColor="#c3cbd8" stopOpacity="0" /></linearGradient>
+      </defs>
+      <polygon points={`0,${h} ${line} ${w},${h}`} fill="url(#sparkFill)" />
+      <polyline points={line} fill="none" stroke="url(#sparkLine)" strokeWidth="1.8" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
+  )
+}
+
+/** Animates a number towards its new value. */
+export function useCountUp(target, ms = 900) {
+  const [value, setValue] = useState(target ?? 0)
+  const from = useRef(target ?? 0)
+  useEffect(() => {
+    if (target == null) return
+    const start = performance.now()
+    const a = from.current
+    let raf
+    const tick = (now) => {
+      const k = Math.min(1, (now - start) / ms)
+      const eased = 1 - Math.pow(1 - k, 3)
+      const v = a + (target - a) * eased
+      setValue(v)
+      from.current = v
+      if (k < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return target == null ? null : value
+}
+
+/** Score ring 0–100 in brushed silver. */
+export function Ring({ value, label }) {
+  const r = 58
+  const c = 2 * Math.PI * r
+  const shown = useCountUp(value)
+  const v = Math.max(0, Math.min(100, shown ?? 0))
+  return (
+    <div className="ring">
+      <svg viewBox="0 0 136 136">
+        <defs><linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset="0.45" stopColor="#c9d0dc" /><stop offset="1" stopColor="#677287" /></linearGradient></defs>
+        <circle cx="68" cy="68" r={r} stroke="rgba(255,255,255,0.07)" strokeWidth="10" fill="none" />
+        <circle cx="68" cy="68" r={r} stroke="url(#ring)" strokeWidth="10" fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - v / 100)} />
+      </svg>
+      <div className="value"><div><strong className="metal">{value == null ? '—' : Math.round(v)}</strong><span>{label}</span></div></div>
+    </div>
   )
 }
 

@@ -1,3 +1,4 @@
+// Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Calls into the Rust backend. Outside Tauri (plain `vite` in a browser) it falls back to sample
 // data so the interface can be previewed and tested without Windows changes.
 import { invoke } from '@tauri-apps/api/core'

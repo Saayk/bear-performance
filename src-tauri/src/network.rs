@@ -1,3 +1,5 @@
+//! Bear Performance — by Bear Client · developed by Saayk · MIT License
+//!
 //! Network center (port of network.cjs): router latency, a DNS benchmark against the big public
 //! resolvers, and the adapters a DNS change applies to (the change itself goes through the engine).
 
