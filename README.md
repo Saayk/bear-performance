@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.png" width="120" alt="Bear Performance"></p>
+<p align="center"><img src="assets/logo.svg" width="90" alt="Bear Performance"></p>
 
 <h1 align="center">Bear Performance</h1>
 <p align="center">Optimizador de Windows para gaming · Windows optimization for gaming<br>by <b>Bear Client</b> · desarrollado por / developed by <b>Saayk</b> · MIT</p>

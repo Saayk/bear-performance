@@ -100,7 +100,7 @@ export default function Settings() {
       <Updates />
 
       <div className="card about">
-        <img src="/logo.png" alt="" />
+        <img src="/logo.svg" alt="" />
         <div style={{ flex: 1 }}>
           <h3 className="metal" style={{ fontSize: 18 }}>Bear Performance {prefs.version}</h3>
           <p className="sub">{t('por Bear Client · desarrollado por Saayk', 'by Bear Client · developed by Saayk')}</p>

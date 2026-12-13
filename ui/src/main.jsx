@@ -135,7 +135,7 @@ function App() {
       <div className="shell">
         <header className="titlebar" data-tauri-drag-region>
           <div className="brand">
-            <img src="/logo.png" alt="" />
+            <img src="/logo.svg" alt="" />
             <strong>Bear Performance</strong>
             <span>by Bear Client</span>
           </div>

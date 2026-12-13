@@ -92,7 +92,7 @@ export default function Welcome({ onClose }) {
       <div className="welcome-card" key={step}>
         {step === 'hello' && (
           <>
-            <img className="welcome-logo" src="/logo.png" alt="" />
+            <img className="welcome-logo" src="/logo.svg" alt="" />
             <h1 className="metal">{t('Bienvenido a Bear Performance', 'Welcome to Bear Performance')}</h1>
             <p className="sub">{t('by Bear Client · desarrollado por Saayk', 'by Bear Client · developed by Saayk')}</p>
             <p>{t('En un minuto dejamos tu PC listo para jugar. Todo lo que cambiemos se puede deshacer.', "In a minute we'll get your PC ready to play. Everything we change can be undone.")}</p>
@@ -151,7 +151,7 @@ export default function Welcome({ onClose }) {
               </>
             ) : (
               <>
-                <img className="welcome-logo small" src="/logo.png" alt="" />
+                <img className="welcome-logo small" src="/logo.svg" alt="" />
                 <h2>{result.error ? t('No se pudo terminar', 'Could not finish') : t('¡Listo!', 'Done!')}</h2>
                 {result.error ? <p className="sub">{result.error}</p> : (
                   <p className="sub">
