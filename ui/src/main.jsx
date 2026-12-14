@@ -9,6 +9,7 @@ import Overview from './pages/Overview.jsx'
 import Optimize from './pages/Optimize.jsx'
 import Gaming from './pages/Gaming.jsx'
 import Fps from './pages/Fps.jsx'
+import Crosshair from './pages/Crosshair.jsx'
 import Network from './pages/Network.jsx'
 import Cleaner from './pages/Cleaner.jsx'
 import Memory from './pages/Memory.jsx'
@@ -24,6 +25,7 @@ const PAGES = [
   ['optimize', 'Optimizar', 'Optimize', Optimize],
   ['gaming', 'Juegos', 'Games', Gaming],
   ['fps', 'FPS', 'FPS', Fps],
+  ['crosshair', 'Mira', 'Crosshair', Crosshair],
   ['network', 'Red', 'Network', Network],
   ['cleaner', 'Limpieza', 'Cleanup', Cleaner],
   ['memory', 'Memoria', 'Memory', Memory],
@@ -35,7 +37,7 @@ const PAGES = [
 const SETTINGS = ['settings', 'Ajustes', 'Settings', Settings]
 const ALL = [...PAGES, SETTINGS]
 
-const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, version: '', admin: null, effects: false }
+const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
 
 /** Tabs along the top with a silver pill that slides to the active one. */
 function Tabs({ page, setPage, t }) {

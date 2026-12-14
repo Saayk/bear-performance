@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 pub struct Found {
     pub name: String,
     pub path: String,
+    /// How its launcher starts it (see `launch_command`).
+    pub launch: Option<String>,
 }
 
 /// Steam app id -> name and executable(s) relative to steamapps\common\<installdir>. First found wins.
@@ -34,6 +36,41 @@ const STEAM: &[(u32, &str, &[&str])] = &[
     (553850, "HELLDIVERS 2", &["bin\\helldivers2.exe"]),
     (1623730, "Palworld", &["Pal\\Binaries\\Win64\\Palworld-Win64-Shipping.exe"]),
 ];
+
+/// Steam entries that are not games (Steamworks redistributables, Proton, runtimes).
+const STEAM_TOOLS: &[u32] = &[228980, 1070560, 1391110, 1628350, 1493710, 2180100, 1826330];
+
+/// Executables in a game folder that are never the game itself.
+fn helper_exe(name: &str) -> bool {
+    ["unins", "crash", "report", "redist", "setup", "install", "prereq", "dxweb", "vc_", "vcredist", "dotnet", "easyanticheat", "battleye", "be_service", "updater", "cefprocess", "helper", "unitycrashhandler"]
+        .iter()
+        .any(|w| name.contains(w))
+}
+
+/// The biggest executable in a game folder or one level below (bin\\, Binaries\\…): the game.
+fn main_exe(root: &Path) -> Option<PathBuf> {
+    let mut best: Option<(u64, PathBuf)> = None;
+    let mut look = |dir: &Path| {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if !name.ends_with(".exe") || helper_exe(&name) {
+                continue;
+            }
+            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+            if best.as_ref().is_none_or(|(b, _)| size > *b) {
+                best = Some((size, p));
+            }
+        }
+    };
+    look(root);
+    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.path().is_dir() {
+            look(&e.path());
+        }
+    }
+    best.map(|(_, p)| p)
+}
 
 /// Epic AppName whose LaunchExecutable is only a launcher: the real game process instead.
 const EPIC_REAL: &[(&str, &str, &str)] = &[("Fortnite", "Fortnite", "FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe")];
@@ -80,15 +117,26 @@ fn steam() -> Vec<Found> {
         }
     }
     for library in &libraries {
-        for (id, name, exes) in STEAM {
-            let acf = fs::read_to_string(Path::new(library).join(format!("steamapps\\appmanifest_{id}.acf"))).unwrap_or_default();
+        let Ok(entries) = fs::read_dir(Path::new(library).join("steamapps")) else { continue };
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().to_lowercase();
+            let Some(id) = file.strip_prefix("appmanifest_").and_then(|f| f.strip_suffix(".acf")).and_then(|f| f.parse::<u32>().ok()) else { continue };
+            if STEAM_TOOLS.contains(&id) {
+                continue;
+            }
+            let acf = fs::read_to_string(entry.path()).unwrap_or_default();
             let Some(dir) = vdf_values(&acf, "installdir").into_iter().next() else { continue };
-            for exe in *exes {
-                let path = Path::new(library).join("steamapps\\common").join(&dir).join(exe);
-                if path.is_file() {
-                    found.push(Found { name: name.to_string(), path: path.to_string_lossy().into_owned() });
-                    break;
-                }
+            let root = Path::new(library).join("steamapps\\common").join(&dir);
+            let launch = Some(format!("steam://rungameid/{id}"));
+            // Known games: their real game process. Any other game: its main executable.
+            let known = STEAM.iter().find(|(k, _, _)| *k == id);
+            let path = match known {
+                Some((_, _, exes)) => exes.iter().map(|e| root.join(e)).find(|p| p.is_file()),
+                None => main_exe(&root),
+            };
+            let name = known.map(|k| k.1.to_string()).or_else(|| vdf_values(&acf, "name").into_iter().next()).unwrap_or_else(|| dir.clone());
+            if let Some(path) = path {
+                found.push(Found { name: name.chars().take(80).collect(), path: path.to_string_lossy().into_owned(), launch });
             }
         }
     }
@@ -111,7 +159,9 @@ fn epic(program_data: &Path) -> Vec<Found> {
             let c = c.to_lowercase();
             c.contains("plugin") || c.contains("engine") || c.contains("addon")
         }));
-        if category == Some(true) {
+        // Epic also installs apps (Discord, Spotify…): those list "applications" without "games".
+        let game = item["AppCategories"].as_array().is_none_or(|c| c.iter().any(|x| x.as_str() == Some("games")));
+        if category == Some(true) || !game {
             continue;
         }
         let app = item["AppName"].as_str().unwrap_or("");
@@ -123,7 +173,14 @@ fn epic(program_data: &Path) -> Vec<Found> {
         }
         let path = PathBuf::from(location.replace('/', "\\")).join(rel.replace('/', "\\"));
         if path.is_file() {
-            found.push(Found { name, path: path.to_string_lossy().into_owned() });
+            // Epic starts a game from namespace:item:app (URL-encoded colons), the link its own shortcuts use.
+            let launch = match (item["CatalogNamespace"].as_str(), item["CatalogItemId"].as_str()) {
+                (Some(ns), Some(id)) if [ns, id, app].iter().all(|p| p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) => {
+                    Some(format!("com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"))
+                }
+                _ => None,
+            };
+            found.push(Found { name, path: path.to_string_lossy().into_owned(), launch });
         }
     }
     found
@@ -137,7 +194,7 @@ fn riot(program_data: &Path) -> Vec<Found> {
         for base in listed.into_iter().chain(Some(fallback.to_string())) {
             let path = Path::new(&base).join(exe);
             if path.is_file() {
-                found.push(Found { name: name.to_string(), path: path.to_string_lossy().into_owned() });
+                found.push(Found { name: name.to_string(), path: path.to_string_lossy().into_owned(), launch: Some(format!("riot:{product}")) });
                 break;
             }
         }
@@ -152,9 +209,42 @@ pub fn detect() -> Vec<Found> {
     steam().into_iter().chain(epic(&program_data)).chain(riot(&program_data)).filter(|g| seen.insert(g.path.to_lowercase())).collect()
 }
 
+/// The Riot Client that starts Riot games (its path is in RiotClientInstalls.json).
+fn riot_client() -> Option<String> {
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    let text = fs::read_to_string(Path::new(&program_data).join("Riot Games\\RiotClientInstalls.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    ["rc_default", "rc_live"].iter().filter_map(|k| v[*k].as_str()).map(|p| p.replace('/', "\\")).find(|p| Path::new(p).is_file())
+}
+
+/// What to open to start a game: (program or link, arguments). Launcher links go through the
+/// launcher so updates, anti-cheat and sign-in work as usual.
+pub fn launch_command(path: &str, launch: Option<&str>) -> Option<(String, Option<String>)> {
+    match launch {
+        Some(l) if l.starts_with("steam://rungameid/") || l.starts_with("com.epicgames.launcher://apps/") => Some((l.to_string(), None)),
+        Some(l) if l.starts_with("riot:") => {
+            let product = &l[5..];
+            if !product.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                return None;
+            }
+            riot_client().map(|client| (client, Some(format!("--launch-product={product} --launch-patchline=live"))))
+        }
+        _ => Path::new(path).is_file().then(|| (path.to_string(), None)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prints what this PC has installed: cargo test -- --ignored installed_games --nocapture
+    #[test]
+    #[ignore]
+    fn installed_games() {
+        for g in detect() {
+            println!("{} | {:?} | {}", g.name, g.launch, g.path);
+        }
+    }
 
     #[test]
     fn reads_vdf_paths() {

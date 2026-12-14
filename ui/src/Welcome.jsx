@@ -14,8 +14,9 @@ const PROFILES = [
 const TOUR = [
   ['overview', 'Resumen', 'Overview', 'Tu PC de un vistazo: cuánto está optimizado, CPU, GPU y RAM en vivo.', 'Your PC at a glance: how optimized it is, live CPU, GPU and RAM.'],
   ['optimize', 'Optimizar', 'Optimize', '33 optimizaciones de Windows. Cada una dice qué hace, si es avanzada y si necesita reiniciar.', '33 Windows optimizations. Each says what it does, whether it is advanced and if it needs a restart.'],
-  ['gaming', 'Juegos', 'Games', 'Game Boost y tus juegos. Al abrir un juego el PC se prepara solo, y al cerrarlo vuelve a como estaba.', 'Game Boost and your games. When a game opens the PC gets ready on its own, and goes back when it closes.'],
+  ['gaming', 'Juegos', 'Games', 'Tus juegos se detectan solos. Pulsa «Jugar» y se abren en modo extremo con Game Boost al máximo; al cerrarlos todo vuelve a como estaba.', 'Your games are spotted by themselves. Press "Play" and they open in extreme mode with full Game Boost; when they close everything goes back.'],
   ['fps', 'FPS', 'FPS', 'Mide tus FPS y compáralos con y sin Bear Performance para ver la diferencia de verdad.', 'Measure your FPS and compare with and without Bear Performance to see the real difference.'],
+  ['crosshair', 'Mira', 'Crosshair', '42 miras para poner en el centro exacto de la pantalla, encima de cualquier juego, con el color y tamaño que quieras.', '42 crosshairs to put in the exact centre of the screen, above any game, in the colour and size you want.'],
   ['cleaner', 'Limpieza', 'Cleanup', 'Libera espacio: temporales, volcados y caché de Windows Update.', 'Free up space: temp files, crash dumps and the Windows Update cache.'],
   ['restore', 'Restaurar', 'Restore', '¿Algo no te convence? Desde aquí deshaces cualquier cambio, uno o todos.', 'Not convinced by something? Undo any change here, one or all of them.'],
   ['settings', 'Ajustes', 'Settings', 'Idioma, transparencias, actualizaciones y los enlaces a Discord y GitHub.', 'Language, transparency, updates and the Discord and GitHub links.']

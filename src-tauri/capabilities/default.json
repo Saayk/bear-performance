@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the Bear Performance window may call.",
-  "windows": ["main"],
+  "windows": ["main", "crosshair"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",

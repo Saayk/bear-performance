@@ -34,10 +34,58 @@ export default function Gaming() {
     ['boostServices', 'Pausar servicios en segundo plano', 'Pause background services', 'Windows Search, Windows Update, BITS y Optimización de distribución se detienen mientras juegas y vuelven al salir: menos uso de disco y de red.', 'Windows Search, Windows Update, BITS and Delivery Optimization stop while you play and come back afterwards: less disk and network use.']
   ]
   const session = data?.boost?.session
+  const top = data?.games?.[0]
+
+  async function play(game) {
+    setBusy('play:' + game.path)
+    try {
+      const view = await call('quick_play', { path: game.path })
+      if (view === false) return
+      setData(view)
+      if (view.prefs) savePrefs(view.prefs)
+      const restart = view.report?.reboot && view.report.reboot !== 'none'
+      if (!view.launched) toast(t(`Todo listo, pero no pude abrir ${game.name}: ábrelo tú y Game Boost lo toma al instante.`, `All set, but ${game.name} could not be opened: start it yourself and Game Boost takes over at once.`), 'bad')
+      else toast(t(`Abriendo ${game.name} en modo extremo.`, `Opening ${game.name} in extreme mode.`) + (restart ? t(' Algunos cambios rinden del todo tras reiniciar.', ' Some changes work fully after a restart.') : ''), 'ok')
+    } catch (e) {
+      toast(errorText(e, t), 'bad')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const ago = (iso) => {
+    if (!iso) return t('Sin jugar todavía', 'Not played yet')
+    const min = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000))
+    const [n, es, en] = min < 60 ? [min, 'min', 'min'] : min < 1440 ? [Math.round(min / 60), 'h', 'h'] : [Math.round(min / 1440), 'd', 'd']
+    return t(`Jugado hace ${n} ${es}`, `Played ${n} ${en} ago`)
+  }
+  const launcher = { steam: 'Steam', epic: 'Epic Games', riot: 'Riot', exe: '.exe' }
 
   return (
     <div className="page">
       <PageHead title={t('Juegos y Boost', 'Games & Boost')} text={t('Game Boost detecta tus juegos al abrirlos y prepara el PC; al cerrarlos todo vuelve a como estaba.', 'Game Boost spots your games when they open and gets the PC ready; when they close everything goes back.')} />
+
+      <div className="card quick">
+        <div className="spread">
+          <div>
+            <span className="tag">{t('Inicio rápido · modo extremo', 'Quick start · extreme mode')}</span>
+            <div className="quick-game">{top ? top.name : t('Abre un juego y aparecerá aquí', 'Open a game and it shows up here')}</div>
+            <p className="sub">{top ? `${ago(top.played)}${top.plays ? t(` · ${top.plays} partidas`, ` · ${top.plays} sessions`) : ''} · ${launcher[top.launcher] ?? '.exe'}` : t('Bear Performance reconoce los juegos que abres y los añade solo.', 'Bear Performance recognises the games you open and adds them by itself.')}</p>
+            <div className="quick-steps">
+              {[['Modo extremo', 'Extreme mode'], ['Optimización del juego', 'Game optimizations'], ['Game Boost al máximo', 'Full Game Boost'], ['RAM liberada', 'RAM freed']].map(([es, en]) => <span key={es} className="pill info"><Icon name="check" />{t(es, en)}</span>)}
+            </div>
+          </div>
+          {top && (
+            <button className="btn play big" disabled={!!busy} onClick={() => play(top)}>
+              {busy === 'play:' + top.path ? <Spinner /> : <Icon name="play" />}{t('Jugar', 'Play')}
+            </button>
+          )}
+        </div>
+        <div className="settings-row" style={{ marginTop: 12 }}>
+          <div><strong>{t('Detectar los juegos que abras', 'Spot the games you open')}</strong><span>{t('Si algo dibuja a pantalla completa como un juego durante unos segundos, se añade a tus juegos con Game Boost. Navegadores, vídeo, Discord y OBS nunca cuentan.', 'Anything that draws full screen like a game for a few seconds is added to your games with Game Boost. Browsers, video, Discord and OBS never count.')}</span></div>
+          <Switch label={t('Detectar los juegos que abras', 'Spot the games you open')} checked={prefs.autoDetect} onChange={(v) => savePrefs({ ...prefs, autoDetect: v })} />
+        </div>
+      </div>
 
       <div className="card">
         <div className="spread">
@@ -98,11 +146,12 @@ export default function Gaming() {
               <div className="list">
                 {data.games.map((g) => (
                   <div className="list-row" key={g.path}>
-                    <div className="grow"><strong>{g.name}</strong><span className="mono">{g.path}</span></div>
+                    <div className="grow"><strong>{g.name}</strong><span className="mono">{ago(g.played)} · {launcher[g.launcher] ?? '.exe'} · {g.path}</span></div>
                     {g.optimized ? <span className="pill ok">{t('Optimizado', 'Optimized')}</span> : <span className="pill">{t('Sin optimizar', 'Not optimized')}</span>}
                     {g.optimized
                       ? <button className="btn" disabled={!!busy} onClick={() => run(g.path, 'restore_game', { path: g.path })}><Icon name="undo" />{t('Restaurar', 'Restore')}</button>
                       : <button className="btn" disabled={!!busy} onClick={() => run(g.path, 'optimize_game', { path: g.path })}>{busy === g.path ? <Spinner /> : <Icon name="bolt" />}{t('Optimizar', 'Optimize')}</button>}
+                    <button className="btn play" disabled={!!busy} onClick={() => play(g)}>{busy === 'play:' + g.path ? <Spinner /> : <Icon name="play" />}{t('Jugar', 'Play')}</button>
                     <button className="btn ghost danger" aria-label={t('Quitar', 'Remove')} title={t('Quitar de la lista', 'Remove from list')} disabled={!!busy} onClick={() => run(g.path, 'remove_game', { path: g.path })}><Icon name="trash" /></button>
                   </div>
                 ))}

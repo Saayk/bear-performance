@@ -7,12 +7,14 @@
 mod boost;
 mod catalog;
 mod cleaner;
+mod crosshair;
 mod engine;
 mod fps;
 mod games;
 mod monitor;
 mod native;
 mod network;
+mod spot;
 mod startup;
 mod store;
 mod sys;
@@ -164,7 +166,15 @@ impl App {
         let applied: Vec<String> = self.engine.changes().into_iter().map(|c| c.id).collect();
         let games: Vec<Value> = store::games(&self.db)
             .into_iter()
-            .map(|g| json!({ "path": g.path, "name": g.name, "added": g.added, "optimized": applied.contains(&format!("game:{}", g.path)) }))
+            .map(|g| {
+                let launcher = match g.launch.as_deref() {
+                    Some(l) if l.starts_with("steam://") => "steam",
+                    Some(l) if l.starts_with("com.epicgames") => "epic",
+                    Some(l) if l.starts_with("riot:") => "riot",
+                    _ => "exe",
+                };
+                json!({ "path": g.path, "name": g.name, "added": g.added, "optimized": applied.contains(&format!("game:{}", g.path)), "launcher": launcher, "plays": g.plays, "played": g.played })
+            })
             .collect();
         json!({ "games": games, "boost": self.boost.view() })
     }
@@ -244,6 +254,7 @@ async fn save_preferences(app: S<'_>, settings: Value) -> Res<Value> {
         }
         update_tray(&a.handle, &a.prefs());
         a.sync_boost();
+        crosshair::sync(&a.handle, &a.prefs());
         Ok(a.preferences_view())
     })
     .await
@@ -559,7 +570,7 @@ async fn add_game(app: S<'_>) -> Res<Value> {
             let text = path.to_string_lossy().into_owned();
             if text.to_lowercase().ends_with(".exe") {
                 let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                if store::add_game(&a.db, &text, &name) {
+                if store::add_game(&a.db, &text, &name, None) {
                     a.restart_boost();
                 }
             }
@@ -574,7 +585,7 @@ async fn detect_games(app: S<'_>) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
         let found = games::detect();
-        let added = found.iter().filter(|g| store::add_game(&a.db, &g.path, &g.name)).count();
+        let added = found.iter().filter(|g| store::add_game(&a.db, &g.path, &g.name, g.launch.as_deref())).count();
         if added > 0 {
             a.restart_boost();
         }
@@ -584,6 +595,77 @@ async fn detect_games(app: S<'_>) -> Res<Value> {
         Ok(view)
     })
     .await
+}
+
+/// Quick start: "extreme" mode and everything for this game, then the game opens.
+/// 1. Every Windows optimization not applied yet (the Extreme profile), after one native
+///    confirmation that lists them; each one stays restorable from Restore.
+/// 2. This game's own optimizations (GPU, fullscreen optimizations, priority, DSCP 46).
+/// 3. Game Boost on with every option, so it takes over the moment the game appears.
+/// 4. Standby memory purged, then the game starts through its launcher as the signed-in user.
+#[tauri::command]
+async fn quick_play(app: S<'_>, path: String) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let game = store::games(&a.db).into_iter().find(|g| g.path == path).ok_or("unknown-game")?;
+        let english = a.english();
+        let pending: Vec<(String, String)> = a.engine.status()["tweaks"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|r| r["state"] == "off")
+                    .map(|r| (r["id"].as_str().unwrap_or("").to_string(), r[if english { "en" } else { "es" }][0].as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut report = json!({ "applied": [], "failed": [], "reboot": "none" });
+        if !pending.is_empty() {
+            let names: Vec<String> = pending.iter().map(|(_, n)| format!("• {n}")).collect();
+            if !a.confirm(
+                &format!("Inicio rápido activa el modo extremo antes de abrir {}. Se aplicarán estas optimizaciones (todas se pueden deshacer desde Restaurar):\n\n{}\n\nDespués: optimización del juego, Game Boost con todo activado y RAM liberada.", game.name, names.join("\n")),
+                &format!("Quick start turns on extreme mode before opening {}. These optimizations will be applied (each can be undone from Restore):\n\n{}\n\nThen: the game's own optimizations, Game Boost with everything on and RAM freed.", game.name, names.join("\n")),
+            ) {
+                return Ok(Value::Bool(false));
+            }
+            if a.prefs()["restorePoint"] == true {
+                restore_point();
+            }
+            let ids: Vec<String> = pending.into_iter().map(|(id, _)| id).collect();
+            report = a.engine.apply(&ids);
+        }
+        let id = format!("game:{}", game.path);
+        if !a.engine.is_applied(&id) {
+            let _ = a.engine.apply_custom(&id, &catalog::game_ops(&game.path), "none");
+        }
+        let mut p = a.prefs();
+        for key in ["boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices"] {
+            p[key] = json!(true);
+        }
+        p["boostTimerMs"] = json!(5000);
+        store::save_preferences(&a.db, &p)?;
+        a.boost.stop();
+        a.sync_boost();
+        native::purge_standby();
+        let launched = match games::launch_command(&game.path, game.launch.as_deref()) {
+            Some((target, None)) => native::open_as_user(&target),
+            Some((client, Some(args))) => native::open_with(&client, &args),
+            None => false,
+        };
+        if launched && a.prefs()["autoDetect"] != true {
+            store::record_play(&a.db, &game.path);
+        }
+        let mut view = a.games_view();
+        view["launched"] = json!(launched);
+        view["report"] = report;
+        view["prefs"] = a.preferences_view();
+        Ok(view)
+    })
+    .await
+}
+
+#[tauri::command]
+fn crosshair_config(app: S) -> Value {
+    crosshair::config(&app.prefs())
 }
 
 #[tauri::command]
@@ -713,6 +795,32 @@ fn update_loop(a: App) {
     });
 }
 
+/// Every 5 s: notices the games you open (see spot.rs), adds new ones to the list so Game Boost
+/// and quick start cover them, and counts plays for the "most played" order.
+fn spot_loop(a: App) {
+    std::thread::spawn(move || {
+        let mut spotter = spot::Spotter::default();
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            if a.prefs()["autoDetect"] != true || !a.admin || fps::start().is_err() {
+                continue;
+            }
+            let listed: Vec<String> = store::games(&a.db).into_iter().map(|g| g.path).collect();
+            match spotter.look(&listed) {
+                Some(spot::Spot::New { path, name }) => {
+                    if store::add_game(&a.db, &path, &name, None) {
+                        store::record_play(&a.db, &path);
+                        a.restart_boost();
+                        a.notify(&format!("Juego detectado: {name}. Añadido a Juegos con Game Boost."), &format!("Game spotted: {name}. Added to Games with Game Boost."));
+                    }
+                }
+                Some(spot::Spot::Played { path }) => store::record_play(&a.db, &path),
+                None => {}
+            }
+        }
+    });
+}
+
 /// Startup work that may take a while: never blocks the window.
 fn background_start(a: App) {
     std::thread::spawn(move || {
@@ -781,6 +889,8 @@ pub fn run() {
             build_tray(&handle, &prefs)?;
             app.manage(state.clone());
             background_start(state.clone());
+            spot_loop(state.clone());
+            crosshair::sync(&handle, &prefs);
             if !cfg!(debug_assertions) {
                 update_loop(state);
             }
@@ -793,9 +903,14 @@ pub fn run() {
             // With the tray on, closing keeps Bear Performance running for Game Boost and automatic tasks.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle().state::<App>();
-                if app.prefs()["tray"] == true {
+                if window.label() != "main" {
+                    api.prevent_close();
+                } else if app.prefs()["tray"] == true {
                     api.prevent_close();
                     let _ = window.hide();
+                } else {
+                    // The crosshair overlay is a window too: closing the main one ends the app.
+                    window.app_handle().exit(0);
                 }
             }
         })
@@ -803,7 +918,7 @@ pub fn run() {
             preferences, save_preferences, snapshot, hardware, processes, drivers, device_issues, export_report,
             tweaks, apply_tweaks, restore_tweak, restore_all, clean_scan, clean, startup_list, startup_toggle,
             gateway, dns_benchmark, dns_apply, memory, purge_standby, games_list, add_game, detect_games,
-            optimize_game, optimize_all_games, restore_game, remove_game, check_update, install_update,
+            optimize_game, optimize_all_games, quick_play, crosshair_config, restore_game, remove_game, check_update, install_update,
             update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear
         ])
         .build(tauri::generate_context!())

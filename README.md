@@ -14,7 +14,16 @@ anuncios y sin telemetría.
 cleanup, standby memory and a Game Boost that gets the PC ready when a game opens. No accounts, no
 ads and no telemetry.
 
-## Novedades 0.4.0 / What's new
+## Novedades 0.5.0 / What's new
+
+- **Mira / Crosshair**: 42 formas, 12 colores más uno libre, tamaño, grosor, hueco, opacidad, borde y ajuste fino de posición. Se dibuja en el centro exacto del monitor donde juegas, encima de todo, como una capa de Windows (no se inyecta en el juego). Funciona en ventana y pantalla completa sin bordes.
+  42 shapes, 12 colours plus a custom one, size, thickness, gap, opacity, outline and fine position. Drawn in the exact centre of the monitor you play on, above everything, as a Windows layer (nothing is injected into the game). Works in windowed and borderless full screen.
+- **Detección de juegos / Game spotting**: lo que dibuja a pantalla completa como un juego durante unos segundos se añade solo a Juegos con Game Boost (navegadores, vídeo, Discord y OBS nunca cuentan).
+  Whatever draws full screen like a game for a few seconds is added to Games with Game Boost by itself (browsers, video, Discord and OBS never count).
+- **Inicio rápido / Quick start**: «Jugar» aplica el modo extremo (las optimizaciones que falten, con una confirmación), optimiza el juego, pone Game Boost al máximo, libera RAM y abre el juego por su launcher (Steam, Epic, Riot) como usuario normal. Todo se deshace desde Restaurar.
+  "Play" applies extreme mode (any missing optimization, after one confirmation), optimizes the game, turns Game Boost all the way up, frees RAM and opens the game through its launcher (Steam, Epic, Riot) as the normal user. Everything can be undone from Restore.
+
+## Novedades 0.4.0
 
 - **Medidor de FPS / FPS meter**: cuenta los fotogramas de cualquier juego (DirectX/Vulkan vía ETW, sin inyectarse) con FPS medios, 1% y 0,1% mínimos.
   Counts frames of any game (DirectX/Vulkan through ETW, no injection) with average, 1% and 0.1% lows.

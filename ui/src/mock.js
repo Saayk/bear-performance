@@ -1,7 +1,7 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Sample data for previewing the UI in a normal browser (never used inside the app).
 const GB = 1024 ** 3
-let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: false, version: '0.4.3', admin: true, effects: true }
+let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: true, autoDetect: true, crosshair: true, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '0.5.0', admin: true, effects: true }
 const T = (id, group, risk, recommended, reboot, es, en, state = 'off') => ({ id, group, risk, recommended, reboot, es, en, state, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
 const tweaks = [
   T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied'),
@@ -15,7 +15,7 @@ const tweaks = [
 ]
 const groups = [{ id: 'power', es: 'Energía y CPU', en: 'Power and CPU' }, { id: 'input', es: 'Input lag', en: 'Input lag' }, { id: 'gpu', es: 'Gráficos', en: 'Graphics' }, { id: 'network', es: 'Red y ping', en: 'Network and ping' }, { id: 'system', es: 'Windows', en: 'Windows' }, { id: 'services', es: 'Servicios en segundo plano', en: 'Background services' }]
 let t0 = 0
-const games = { games: [{ path: 'C:\\Games\\cs2.exe', name: 'Counter-Strike 2', added: '2026-12-10T10:00:00.000Z', optimized: true }, { path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT', added: '2026-12-11T10:00:00.000Z', optimized: false }], boost: { running: true, session: null, purges: 0, lastGame: 'cs2' } }
+const games = { games: [{ path: 'C:\\Games\\cs2.exe', name: 'Counter-Strike 2', added: '2026-12-10T10:00:00.000Z', optimized: true, launcher: 'steam', plays: 14, played: new Date(Date.now() - 3 * 3600e3).toISOString() }, { path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT', added: '2026-12-11T10:00:00.000Z', optimized: false, launcher: 'riot', plays: 0, played: null }], boost: { running: true, session: null, purges: 0, lastGame: 'cs2' } }
 
 const data = {
   preferences: () => prefs,
@@ -57,6 +57,8 @@ const data = {
   optimize_all_games: () => ({ ...games, failed: [] }),
   restore_game: () => games,
   remove_game: () => games,
+  quick_play: () => ({ ...games, launched: true, report: { applied: [], failed: [], reboot: 'none' } }),
+  crosshair_config: () => ({ on: true, style: prefs.crosshairStyle, color: prefs.crosshairColor, size: prefs.crosshairSize, thickness: prefs.crosshairThickness, gap: prefs.crosshairGap, opacity: prefs.crosshairOpacity, outline: prefs.crosshairOutline }),
   processes: () => [{ Name: 'cs2.exe', ProcessId: 4412, WorkingSetSize: 3.1 * GB, Cpu: 31.5, Priority: 13 }, { Name: 'chrome.exe', ProcessId: 9120, WorkingSetSize: 0.8 * GB, Cpu: 2.1, Priority: 8 }, { Name: 'Discord.exe', ProcessId: 7720, WorkingSetSize: 0.4 * GB, Cpu: 0.6, Priority: 8 }],
   drivers: () => [{ DeviceName: 'NVIDIA GeForce RTX 4070', DriverVersion: '32.0.15.6614', DriverProviderName: 'NVIDIA' }],
   device_issues: () => [],

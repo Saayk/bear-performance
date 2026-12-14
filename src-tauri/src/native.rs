@@ -398,3 +398,160 @@ mod gpu_tests {
         assert!(v.is_some());
     }
 }
+
+// --- windows, monitors and launching (crosshair overlay, game spotting, quick start) ----------------
+
+#[repr(C)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RECT {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct POINT {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct MONITORINFO {
+    size: u32,
+    monitor: RECT,
+    work: RECT,
+    flags: u32,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn MonitorFromWindow(hwnd: HANDLE, flags: u32) -> HANDLE;
+    fn MonitorFromPoint(pt: POINT, flags: u32) -> HANDLE;
+    fn GetMonitorInfoW(monitor: HANDLE, info: *mut MONITORINFO) -> i32;
+    fn GetWindowRect(hwnd: HANDLE, rect: *mut RECT) -> i32;
+    fn GetWindowTextW(hwnd: HANDLE, text: *mut u16, max: i32) -> i32;
+    fn GetClassNameW(hwnd: HANDLE, text: *mut u16, max: i32) -> i32;
+    fn SetWindowPos(hwnd: HANDLE, after: HANDLE, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn GetWindowLongPtrW(hwnd: HANDLE, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: HANDLE, index: i32, value: isize) -> isize;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn QueryFullProcessImageNameW(process: HANDLE, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+}
+
+const MONITOR_DEFAULTTONEAREST: u32 = 2;
+const MONITOR_DEFAULTTOPRIMARY: u32 = 1;
+const HWND_TOPMOST: HANDLE = -1isize as HANDLE;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_SHOWWINDOW: u32 = 0x0040;
+const SWP_HIDEWINDOW: u32 = 0x0080;
+const SWP_NOOWNERZORDER: u32 = 0x0200;
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_TOPMOST: isize = 0x0000_0008;
+const WS_EX_TRANSPARENT: isize = 0x0000_0020;
+const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+const WS_EX_APPWINDOW: isize = 0x0004_0000;
+const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+
+fn text_of(read: impl Fn(*mut u16, i32) -> i32) -> String {
+    let mut buf = [0u16; 512];
+    let n = read(buf.as_mut_ptr(), buf.len() as i32).clamp(0, buf.len() as i32) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+fn monitor_rect(monitor: HANDLE) -> Option<RECT> {
+    let mut info = MONITORINFO { size: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    (!monitor.is_null() && unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.monitor)
+}
+
+/// The window in front: its process, title, where it is and whether it fills its monitor.
+pub struct Foreground {
+    pub pid: u32,
+    pub title: String,
+    pub monitor: RECT,
+    /// Covers its whole monitor (exclusive or borderless full screen).
+    pub fullscreen: bool,
+    /// The desktop or the taskbar rather than an application.
+    pub shell: bool,
+}
+
+pub fn foreground() -> Option<Foreground> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let monitor = monitor_rect(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))?;
+        let mut window = RECT::default();
+        GetWindowRect(hwnd, &mut window);
+        let class = text_of(|b, n| GetClassNameW(hwnd, b, n));
+        let shell = matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
+        let fullscreen = !shell && window.left <= monitor.left && window.top <= monitor.top && window.right >= monitor.right && window.bottom >= monitor.bottom;
+        Some(Foreground { pid, title: text_of(|b, n| GetWindowTextW(hwnd, b, n)), monitor, fullscreen, shell })
+    }
+}
+
+/// The main monitor's rectangle, in physical pixels.
+pub fn primary_monitor() -> Option<RECT> {
+    monitor_rect(unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) })
+}
+
+/// Full path of a process' executable.
+pub fn process_path(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut size) != 0;
+        CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&buf[..size as usize]))
+    }
+}
+
+/// Makes a window an overlay: always on top, never takes focus, ignores the mouse, not in Alt+Tab.
+pub fn make_overlay(hwnd: isize) {
+    let hwnd = hwnd as HANDLE;
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW);
+    }
+}
+
+/// Puts a window above every other one (again: games and other "topmost" windows compete for it)
+/// at the given physical position, without activating it.
+pub fn place_topmost(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
+    unsafe { SetWindowPos(hwnd as HANDLE, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER) };
+}
+
+pub fn hide_window(hwnd: isize) {
+    unsafe { SetWindowPos(hwnd as HANDLE, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER) };
+}
+
+/// Opens a program or a link (steam://…) as the signed-in user, not as administrator: Explorer
+/// starts it, so games and their launchers run as if opened from the desktop.
+pub fn open_as_user(target: &str) -> bool {
+    if target.is_empty() || target.contains('"') {
+        return false;
+    }
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let (op, file, params) = (wide("open"), wide(&format!("{windir}\\explorer.exe")), wide(&format!("\"{target}\"")));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), 1) > 32 }
+}
+
+/// Starts a program with arguments (inherits this process' rights).
+pub fn open_with(file: &str, params: &str) -> bool {
+    let (op, file, params) = (wide("open"), wide(file), wide(params));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), 1) > 32 }
+}

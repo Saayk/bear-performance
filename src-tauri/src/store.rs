@@ -11,7 +11,13 @@ pub type Db = Arc<Mutex<Connection>>;
 
 pub const BOOLEAN_SETTINGS: &[&str] = &[
     "motion", "tray", "notifications", "startup", "boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "autoClean", "restorePoint",
-    "transparency", "autoUpdate", "boostServices", "onboarded",
+    "transparency", "autoUpdate", "boostServices", "onboarded", "autoDetect", "crosshair", "crosshairOutline", "crosshairFullscreenOnly",
+];
+
+/// Whole-number settings and the range each one accepts.
+const NUMBER_SETTINGS: &[(&str, i64, i64)] = &[
+    ("crosshairSize", 6, 128), ("crosshairThickness", 1, 8), ("crosshairGap", 0, 24), ("crosshairOpacity", 20, 100),
+    ("crosshairX", -60, 60), ("crosshairY", -60, 60),
 ];
 
 pub fn defaults() -> Value {
@@ -19,7 +25,10 @@ pub fn defaults() -> Value {
         "language": "es", "interval": 1500, "motion": true, "tray": true, "notifications": true,
         "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
         "autoClean": false, "restorePoint": true,
-        "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false
+        "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false,
+        "autoDetect": true,
+        "crosshair": false, "crosshairStyle": "cross-gap", "crosshairColor": "#00ff66", "crosshairSize": 28, "crosshairThickness": 2,
+        "crosshairGap": 4, "crosshairOpacity": 100, "crosshairOutline": true, "crosshairFullscreenOnly": false, "crosshairX": 0, "crosshairY": 0
     })
 }
 
@@ -90,6 +99,10 @@ pub fn open(dir: &Path) -> Db {
          CREATE TABLE IF NOT EXISTS fps_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT NOT NULL, game TEXT NOT NULL, label TEXT NOT NULL, stats TEXT NOT NULL);",
     )
     .expect("schema");
+    // Added in 0.5.0: how to start each game and how often it is played (fails harmlessly once added).
+    for column in ["launch TEXT", "plays INTEGER NOT NULL DEFAULT 0", "played TEXT"] {
+        let _ = c.execute(&format!("ALTER TABLE games ADD COLUMN {column}"), []);
+    }
     Arc::new(Mutex::new(c))
 }
 
@@ -111,7 +124,10 @@ pub fn save_preferences(db: &Db, settings: &Value) -> Result<(), String> {
         && matches!(settings["interval"].as_u64(), Some(1000 | 1500 | 3000 | 5000))
         && matches!(settings["boostTimerMs"].as_u64(), Some(5000 | 10000))
         && matches!(settings["boostFreeMb"].as_u64(), Some(512 | 1024 | 2048 | 4096))
-        && BOOLEAN_SETTINGS.iter().all(|k| settings[*k].is_boolean());
+        && BOOLEAN_SETTINGS.iter().all(|k| settings[*k].is_boolean())
+        && NUMBER_SETTINGS.iter().all(|(k, lo, hi)| settings[*k].as_i64().is_some_and(|n| (*lo..=*hi).contains(&n)))
+        && settings["crosshairStyle"].as_str().is_some_and(|s| (1..=24).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+        && settings["crosshairColor"].as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
     if !ok {
         return Err("invalid-preferences".into());
     }
@@ -132,17 +148,35 @@ pub struct Game {
     pub path: String,
     pub name: String,
     pub added: String,
+    /// steam://, com.epicgames.launcher:// or riot:<product>; None starts the .exe itself.
+    pub launch: Option<String>,
+    pub plays: i64,
+    pub played: Option<String>,
 }
 
+/// The games, most recently played first.
 pub fn games(db: &Db) -> Vec<Game> {
     let c = db.lock().unwrap();
-    let mut stmt = c.prepare("SELECT path, name, added FROM games ORDER BY added").unwrap();
-    stmt.query_map([], |r| Ok(Game { path: r.get(0)?, name: r.get(1)?, added: r.get(2)? })).unwrap().flatten().collect()
+    let mut stmt = c.prepare("SELECT path, name, added, launch, plays, played FROM games ORDER BY COALESCE(played, '') DESC, added").unwrap();
+    stmt.query_map([], |r| Ok(Game { path: r.get(0)?, name: r.get(1)?, added: r.get(2)?, launch: r.get(3)?, plays: r.get(4)?, played: r.get(5)? }))
+        .unwrap()
+        .flatten()
+        .collect()
 }
 
-/// Adds a game; true if it was new.
-pub fn add_game(db: &Db, path: &str, name: &str) -> bool {
-    db.lock().unwrap().execute("INSERT OR IGNORE INTO games VALUES (?1, ?2, ?3)", params![path, name, now_iso()]).map(|n| n > 0).unwrap_or(false)
+/// Adds a game; true if it was new. A known way to launch it is filled in for games already listed.
+pub fn add_game(db: &Db, path: &str, name: &str, launch: Option<&str>) -> bool {
+    let c = db.lock().unwrap();
+    let added = c.execute("INSERT OR IGNORE INTO games (path, name, added, launch) VALUES (?1, ?2, ?3, ?4)", params![path, name, now_iso(), launch]).map(|n| n > 0).unwrap_or(false);
+    if !added && launch.is_some() {
+        let _ = c.execute("UPDATE games SET launch = ?2 WHERE path = ?1 AND launch IS NULL", params![path, launch]);
+    }
+    added
+}
+
+/// Counts one more game session.
+pub fn record_play(db: &Db, path: &str) {
+    let _ = db.lock().unwrap().execute("UPDATE games SET plays = plays + 1, played = ?2 WHERE path = ?1", params![path, now_iso()]);
 }
 
 pub fn remove_game(db: &Db, path: &str) {
