@@ -41,6 +41,7 @@ const LINKS: &[(&str, &str)] = &[
     ("discord", "https://discord.gg/bearclient"),
     ("github", "https://github.com/Saayk/bear-performance"),
     ("releases", "https://github.com/Saayk/bear-performance/releases"),
+    ("bearclient", "https://bearclient.com/descargar"),
 ];
 
 #[derive(Clone)]
@@ -637,7 +638,8 @@ async fn quick_play(app: S<'_>, path: String) -> Res<Value> {
         if !a.engine.is_applied(&id) {
             let _ = a.engine.apply_custom(&id, &catalog::game_ops(&game.path), "none");
         }
-        let mut p = a.prefs();
+        // preferences_view carries "startup" (read from the scheduled task, never stored), which validation needs.
+        let mut p = a.preferences_view();
         for key in ["boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices"] {
             p[key] = json!(true);
         }

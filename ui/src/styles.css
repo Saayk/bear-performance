@@ -46,7 +46,8 @@ button, input, select { font: inherit; color: inherit; }
 .no-motion *, .no-motion *::before, .no-motion *::after { transition: none !important; animation: none !important; }
 
 /* ---------- shell ---------- */
-.shell { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; }
+.shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.titlebar, .footer { grid-column: 1 / -1; }
 .titlebar { height: 46px; display: flex; align-items: center; gap: 12px; padding-left: 18px; }
 .brand { display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .brand img { width: 20px; height: 26px; object-fit: contain; filter: drop-shadow(0 0 8px rgba(214, 60, 72, 0.45)); }
@@ -59,24 +60,42 @@ button, input, select { font: inherit; color: inherit; }
 .controls button.close:hover { background: #c42b1c; color: #fff; }
 .controls svg { width: 10px; height: 10px; }
 
-/* Tabs on top, with an indicator that slides to the active one. */
-.tabs { position: relative; display: flex; align-items: center; gap: 2px; padding: 4px 14px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+/* Sections down the left side, with an indicator that slides to the active one. */
+.tabs { position: relative; display: flex; flex-direction: column; gap: 2px; width: 206px; padding: 6px 10px 12px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; border-right: 1px solid var(--line); }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
-  position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 15px; border: 0; border-radius: 11px;
-  background: transparent; color: var(--muted); cursor: pointer; font-size: 14.5px; font-weight: 500; white-space: nowrap;
-  transition: color 0.25s var(--ease), transform 0.25s var(--ease);
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; flex: none; height: 40px; padding: 0 13px; border: 0; border-radius: 11px;
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; font-weight: 500; white-space: nowrap; text-align: left;
+  transition: color 0.25s var(--ease), transform 0.25s var(--ease), background 0.2s;
 }
-.tab svg { width: 17px; height: 17px; flex: none; transition: transform 0.35s var(--ease); }
-.tab:hover { color: var(--text); }
-.tab:hover svg { transform: translateY(-1px) scale(1.06); }
+.tab svg { width: 18px; height: 18px; flex: none; transition: transform 0.35s var(--ease); }
+.tab span { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { color: var(--text); background: var(--glass-2); }
+.tab:hover svg { transform: scale(1.08); }
 .tab:active { transform: scale(0.97); }
-.tab[aria-current="page"] { color: #0d0f14; }
-.tab-spacer { flex: 1; }
+.tab[aria-current="page"] { color: #0d0f14; background: transparent; }
+.tab-spacer { flex: 1; min-height: 12px; }
 .tab-indicator {
-  position: absolute; z-index: 0; left: 0; top: 4px; height: calc(100% - 14px); border-radius: 11px; background: var(--metal);
+  position: absolute; z-index: 0; left: 10px; right: 10px; top: 0; border-radius: 11px; background: var(--metal);
   box-shadow: 0 6px 24px rgba(195, 203, 216, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  transition: transform 0.45s var(--ease), width 0.45s var(--ease), opacity 0.2s;
+  transition: transform 0.45s var(--ease), height 0.45s var(--ease), opacity 0.2s;
+}
+.side-promo {
+  display: flex; align-items: center; gap: 10px; flex: none; margin: 0 0 8px; padding: 10px 11px; border-radius: 12px; cursor: pointer; text-align: left;
+  border: 1px solid rgba(214, 60, 72, 0.35); background: linear-gradient(135deg, rgba(214, 60, 72, 0.18), rgba(214, 60, 72, 0.04)); color: var(--muted); font-size: 11.5px;
+  transition: border-color 0.2s, transform 0.25s var(--ease);
+}
+.side-promo:hover { border-color: rgba(214, 60, 72, 0.7); transform: translateY(-1px); }
+.side-promo img { width: 26px; height: 26px; object-fit: contain; flex: none; }
+.side-promo span { display: flex; flex-direction: column; gap: 1px; line-height: 1.3; }
+.side-promo b { color: var(--text); font-size: 13px; }
+/* Narrow window: icons only. */
+@media (max-width: 1080px) {
+  .tabs { width: 66px; }
+  .tab { justify-content: center; padding: 0; }
+  .tab span { display: none; }
+  .side-promo { justify-content: center; padding: 8px 0; }
+  .side-promo span { display: none; }
 }
 
 .content { overflow-y: auto; padding: 26px 32px 40px; }
@@ -286,6 +305,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .settings-row strong { display: block; font-weight: 550; }
 .settings-row span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .about { display: flex; align-items: center; gap: 18px; }
+.promo { display: flex; align-items: center; gap: 20px; border-color: rgba(214, 60, 72, 0.4); background: radial-gradient(circle at 0% 50%, rgba(214, 60, 72, 0.22), transparent 60%), var(--glass); }
+.promo > img { width: 72px; height: 72px; object-fit: contain; flex: none; }
+.promo h3 { margin: 0 0 4px; font-size: 18px; }
+.promo p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.promo .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.promo .tags span { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--glass-2); color: var(--text); }
 .about img { width: 50px; height: 64px; object-fit: contain; filter: drop-shadow(0 0 16px rgba(214, 60, 72, 0.45)); }
 
 /* ---------- Welcome + tour ---------- */

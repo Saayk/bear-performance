@@ -39,13 +39,13 @@ const ALL = [...PAGES, SETTINGS]
 
 const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
 
-/** Tabs along the top with a silver pill that slides to the active one. */
-function Tabs({ page, setPage, t }) {
+/** Sections down the left side with a silver pill that slides to the active one; Settings sits at the bottom. */
+function Tabs({ page, setPage, t, openLink }) {
   const bar = useRef(null)
   const [pill, setPill] = useState(null)
   const place = useCallback(() => {
     const el = bar.current?.querySelector('[aria-current="page"]')
-    if (el) setPill({ x: el.offsetLeft, w: el.offsetWidth })
+    if (el) setPill({ y: el.offsetTop, h: el.offsetHeight })
   }, [])
   useLayoutEffect(place, [page, t, place])
   useEffect(() => {
@@ -53,15 +53,19 @@ function Tabs({ page, setPage, t }) {
     return () => window.removeEventListener('resize', place)
   }, [place])
   const tab = ([id, es, en]) => (
-    <button key={id} data-tab={id} className="tab" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-      <Icon name={id} />{t(es, en)}
+    <button key={id} data-tab={id} className="tab" title={t(es, en)} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
+      <Icon name={id} /><span>{t(es, en)}</span>
     </button>
   )
   return (
     <nav className="tabs" ref={bar} aria-label={t('Secciones', 'Sections')}>
-      {pill && <span className="tab-indicator" style={{ width: pill.w, transform: `translateX(${pill.x}px)` }} />}
+      {pill && <span className="tab-indicator" style={{ height: pill.h, transform: `translateY(${pill.y}px)` }} />}
       {PAGES.map(tab)}
       <span className="tab-spacer" />
+      <button className="side-promo" onClick={() => openLink('bearclient')} title="Bear Client">
+        <img src="/bearclient.png" alt="" />
+        <span><b>Bear Client</b>{t('Pruébalo en Minecraft', 'Try it in Minecraft')}</span>
+      </button>
       {tab(SETTINGS)}
     </nav>
   )
@@ -148,7 +152,7 @@ function App() {
             <button className="close" aria-label={t('Cerrar', 'Close')} onClick={() => windowAction('close')}><Icon name="close" /></button>
           </div>
         </header>
-        <Tabs page={page} setPage={setPage} t={t} />
+        <Tabs page={page} setPage={setPage} t={t} openLink={openLink} />
         <main className="content">
           {prefs.admin === false && (
             <div className="notice warn" style={{ maxWidth: 1080, margin: '0 auto 16px' }}>

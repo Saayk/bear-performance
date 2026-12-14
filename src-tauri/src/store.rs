@@ -219,4 +219,16 @@ mod tests {
         let ms = parse_iso(&now).unwrap();
         assert!(ms > 1_700_000_000_000);
     }
+
+    /// Saved preferences never hold "startup" (it comes from the scheduled task), so a save built from
+    /// them alone is refused: the cause of "invalid preferences" on Play in 0.5.0.
+    #[test]
+    fn startup_is_needed_to_save() {
+        let db: Db = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
+        db.lock().unwrap().execute_batch("CREATE TABLE preferences (id INTEGER PRIMARY KEY, settings TEXT NOT NULL);").unwrap();
+        let mut p = preferences(&db);
+        assert!(save_preferences(&db, &p).is_err());
+        p["startup"] = json!(false);
+        assert!(save_preferences(&db, &p).is_ok());
+    }
 }

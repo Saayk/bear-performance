@@ -66,6 +66,18 @@ export default function Settings() {
   return (
     <div className="page">
       <PageHead title={t('Ajustes', 'Settings')} />
+      <div className="card promo">
+        <img src="/bearclient.png" alt="" />
+        <div style={{ flex: 1 }}>
+          <h3 className="metal">{t('¿Te gustó Bear Performance? Prueba Bear Client', 'Like Bear Performance? Try Bear Client')}</h3>
+          <p>{t('Nuestro propio cliente de Minecraft, hecho para ir junto a Bear Performance: el PC optimizado por fuera y Minecraft optimizado por dentro. Game Boost reconoce Minecraft solo y le da prioridad en cuanto lo abres. Los dos juntos: el máximo rendimiento.',
+            'Our own Minecraft client, made to run alongside Bear Performance: your PC optimized on the outside and Minecraft optimized on the inside. Game Boost recognizes Minecraft by itself and gives it priority as soon as you open it. Both together: maximum performance.')}</p>
+          <div className="tags">
+            <span>{t('Gratis', 'Free')}</span><span>1.8.9 – 26</span><span>{t('Compatible con Bear Performance', 'Works with Bear Performance')}</span>
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => openLink('bearclient')}><Icon name="download" />{t('Descargar Bear Client', 'Get Bear Client')}</button>
+      </div>
       <div className="card">
         <div className="settings-row">
           <div><strong>{t('Idioma', 'Language')}</strong></div>
@@ -104,7 +116,7 @@ export default function Settings() {
         <div style={{ flex: 1 }}>
           <h3 className="metal" style={{ fontSize: 18 }}>Bear Performance {prefs.version}</h3>
           <p className="sub">{t('por Bear Client · desarrollado por Saayk', 'by Bear Client · developed by Saayk')}</p>
-          <p className="sub">{t('Software libre bajo licencia MIT. Sin cuentas, sin anuncios y sin telemetría.', 'Free software under the MIT license. No accounts, no ads and no telemetry.')}</p>
+          <p className="sub">{t('Software libre bajo licencia MIT. Sin cuentas, sin publicidad de terceros y sin telemetría.', 'Free software under the MIT license. No accounts, no third-party ads and no telemetry.')}</p>
         </div>
         <div className="row">
           <button className="btn ghost" onClick={showWelcome}><Icon name="sparkle" />{t('Repetir bienvenida', 'Replay welcome')}</button>
