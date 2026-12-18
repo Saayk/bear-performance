@@ -12,6 +12,8 @@ pub struct Found {
     pub path: String,
     /// How its launcher starts it (see `launch_command`).
     pub launch: Option<String>,
+    /// The folder the game is installed in (any game executable inside it belongs to this entry).
+    pub root: String,
 }
 
 /// Steam app id -> name and executable(s) relative to steamapps\common\<installdir>. First found wins.
@@ -48,7 +50,7 @@ fn helper_exe(name: &str) -> bool {
 }
 
 /// The biggest executable in a game folder or one level below (bin\\, Binaries\\…): the game.
-fn main_exe(root: &Path) -> Option<PathBuf> {
+pub fn main_exe(root: &Path) -> Option<PathBuf> {
     let mut best: Option<(u64, PathBuf)> = None;
     let mut look = |dir: &Path| {
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -136,7 +138,7 @@ fn steam() -> Vec<Found> {
             };
             let name = known.map(|k| k.1.to_string()).or_else(|| vdf_values(&acf, "name").into_iter().next()).unwrap_or_else(|| dir.clone());
             if let Some(path) = path {
-                found.push(Found { name: name.chars().take(80).collect(), path: path.to_string_lossy().into_owned(), launch });
+                found.push(Found { name: name.chars().take(80).collect(), path: path.to_string_lossy().into_owned(), launch, root: root.to_string_lossy().into_owned() });
             }
         }
     }
@@ -180,7 +182,7 @@ fn epic(program_data: &Path) -> Vec<Found> {
                 }
                 _ => None,
             };
-            found.push(Found { name, path: path.to_string_lossy().into_owned(), launch });
+            found.push(Found { name, path: path.to_string_lossy().into_owned(), launch, root: location.replace('/', "\\") });
         }
     }
     found
@@ -194,7 +196,7 @@ fn riot(program_data: &Path) -> Vec<Found> {
         for base in listed.into_iter().chain(Some(fallback.to_string())) {
             let path = Path::new(&base).join(exe);
             if path.is_file() {
-                found.push(Found { name: name.to_string(), path: path.to_string_lossy().into_owned(), launch: Some(format!("riot:{product}")) });
+                found.push(Found { name: name.to_string(), path: path.to_string_lossy().into_owned(), launch: Some(format!("riot:{product}")), root: base.clone() });
                 break;
             }
         }
@@ -233,9 +235,74 @@ pub fn launch_command(path: &str, launch: Option<&str>) -> Option<(String, Optio
     }
 }
 
+/// The Steam link of a game executable inside `<library>\steamapps\common\<dir>\…`: the library
+/// folder is read from the path itself, so libraries on other drives work without any registry.
+fn steam_launch_from_path(exe: &str) -> Option<String> {
+    let lower = exe.to_lowercase();
+    let marker = "\\steamapps\\common\\";
+    let at = lower.find(marker)?;
+    let library = &exe[..at];
+    let dir = exe[at + marker.len()..].split('\\').next()?;
+    for entry in fs::read_dir(Path::new(library).join("steamapps")).ok()?.flatten() {
+        let file = entry.file_name().to_string_lossy().to_lowercase();
+        let Some(id) = file.strip_prefix("appmanifest_").and_then(|f| f.strip_suffix(".acf")).and_then(|f| f.parse::<u32>().ok()) else { continue };
+        let acf = fs::read_to_string(entry.path()).unwrap_or_default();
+        if vdf_values(&acf, "installdir").iter().any(|d| d.eq_ignore_ascii_case(dir)) && !STEAM_TOOLS.contains(&id) {
+            return Some(format!("steam://rungameid/{id}"));
+        }
+    }
+    None
+}
+
+/// Which launcher link starts this game? A game added by hand from a Steam, Epic or Riot folder is
+/// started through its launcher, like the detected ones (so updates, DRM and anti-cheat work).
+pub fn infer_launch(exe: &str) -> Option<String> {
+    if let Some(link) = steam_launch_from_path(exe) {
+        return Some(link);
+    }
+    match_launch(&detect(), exe)
+}
+
+fn match_launch(found: &[Found], exe: &str) -> Option<String> {
+    let lower = exe.to_lowercase();
+    found
+        .iter()
+        .find(|g| {
+            let root = g.root.to_lowercase();
+            g.launch.is_some() && (g.path.to_lowercase() == lower || (!root.is_empty() && lower.starts_with(&format!("{}\\", root.trim_end_matches('\\')))))
+        })
+        .and_then(|g| g.launch.clone())
+}
+
+/// The target of a Windows shortcut (.lnk), or None when it cannot be read.
+pub fn resolve_lnk(path: &str) -> Option<String> {
+    let script = format!("ConvertTo-Json ((New-Object -ComObject WScript.Shell).CreateShortcut({}).TargetPath)", crate::sys::quote(path));
+    crate::sys::ps(&script, 20).ok()?.as_str().map(str::to_string).filter(|t| !t.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn infer_launch_matches_steam_root() {
+        let base = std::env::temp_dir().join(format!("bp-steam-test-{}", std::process::id()));
+        let steamapps = base.join("steamapps");
+        let game = steamapps.join("common").join("My Game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(steamapps.join("appmanifest_42.acf"), "\"AppState\"\n{\n\t\"appid\"\t\"42\"\n\t\"installdir\"\t\t\"My Game\"\n}").unwrap();
+        let exe = game.join("game.exe");
+        assert_eq!(steam_launch_from_path(&exe.to_string_lossy()).as_deref(), Some("steam://rungameid/42"));
+        assert_eq!(steam_launch_from_path("C:\\Other\\game.exe"), None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn launcher_games_match_by_folder() {
+        let found = vec![Found { name: "G".into(), path: "D:\\Epic\\G\\bin\\g.exe".into(), launch: Some("com.epicgames.launcher://apps/x".into()), root: "D:\\Epic\\G".into() }];
+        assert!(match_launch(&found, "d:\\epic\\g\\other.exe").is_some());
+        assert!(match_launch(&found, "D:\\Epic\\Gx\\g.exe").is_none());
+    }
 
     /// Prints what this PC has installed: cargo test -- --ignored installed_games --nocapture
     #[test]

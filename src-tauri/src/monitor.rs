@@ -20,6 +20,23 @@ struct Live {
     cpu_temperature: Option<f64>,
 }
 
+/// When the page last asked for numbers. The background sampler (nvidia-smi, WMI) only works while
+/// somebody is looking, and never while a full-screen game is in front: those calls are what used
+/// to cause small hitches during matches.
+static LAST_ASK: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn touch() {
+    if let Ok(mut t) = LAST_ASK.lock() {
+        *t = Some(Instant::now());
+    }
+}
+
+/// True when a sample is worth taking: the page asked in the last 10 s and no game is in front.
+pub fn wanted() -> bool {
+    let asked = LAST_ASK.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+    asked && !native::foreground().is_some_and(|f| f.fullscreen && !f.shell && f.pid != std::process::id())
+}
+
 fn live_state() -> &'static Mutex<Live> {
     static STATE: OnceLock<Mutex<Live>> = OnceLock::new();
     STATE.get_or_init(|| {
@@ -50,6 +67,10 @@ fn background() {
     let mut last_thermal = Instant::now() - Duration::from_secs(60);
     let mut gpu_counter: Option<crate::native::GpuCounter> = None;
     loop {
+        if !wanted() {
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        }
         let reading = nvidia();
         let (model, mut usage, temp) = match reading {
             Some((m, u, t)) => (Some(m), u, t),
@@ -90,6 +111,7 @@ fn background() {
 }
 
 pub fn live() -> Value {
+    touch();
     let mut s = live_state().lock().unwrap();
     if let Some((idle, total)) = native::cpu_times() {
         if let Some((pi, pt)) = s.last_cpu {
@@ -182,4 +204,17 @@ pub fn processes() -> Res<Value> {
     ConvertTo-Json -Compress -InputObject @($rows)"#,
         60,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sampler_waits_until_the_page_asks() {
+        *LAST_ASK.lock().unwrap() = None;
+        assert!(!wanted());
+        *LAST_ASK.lock().unwrap() = Some(Instant::now() - Duration::from_secs(60));
+        assert!(!wanted());
+    }
 }

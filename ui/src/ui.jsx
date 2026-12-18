@@ -51,6 +51,13 @@ export function errorText(error, t) {
     'fps-admin': t('Medir FPS necesita que Bear Performance esté abierto como administrador.', 'Measuring FPS needs Bear Performance running as administrator.'),
     'fps-no-frames': t('El juego no dibujó fotogramas durante la medición. Juega con él en primer plano mientras mide.', 'The game drew no frames while measuring. Keep playing it in front while it measures.'),
     'fps-game-closed': t('El juego se cerró.', 'The game closed.'),
+    'already-admin': t('Ya está abierto como administrador.', 'It is already running as administrator.'),
+    'elevation-declined': t('Windows no dio permisos de administrador. Vuelve a intentarlo y pulsa «Sí» en el aviso.', 'Windows did not grant administrator rights. Try again and press "Yes" on the prompt.'),
+    'unknown-profile': t('Ese perfil no existe.', 'That profile does not exist.'),
+    'profile-not-applied': t('Este perfil no está aplicado.', 'This profile is not applied.'),
+    'invalid-selection': t('Selección no válida.', 'Invalid selection.'),
+    'invalid-link': t('Enlace no válido.', 'Invalid link.'),
+    'open-failed': t('No se pudo abrir el enlace.', 'Could not open the link.'),
     'update-bad-asset': t('La versión publicada no tiene un instalador válido.', 'The published release has no valid installer.')
   }
   if (known[code]) return known[code]
@@ -66,6 +73,7 @@ const PATHS = {
   cleaner: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6',
   memory: 'M4 7h16v10H4zM8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3M7.5 10.5h2v3h-2zM11 10.5h2v3h-2zM14.5 10.5h2v3h-2z',
   startup: 'M12 3v9M7.05 6.05a7 7 0 1 0 9.9 0',
+  power: 'M12 3v9M7.05 6.05a7 7 0 1 0 9.9 0',
   processes: 'M4 6h16M4 12h16M4 18h10',
   system: 'M4 5h16v10H4zM9 19h6M12 15v4',
   restore: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
@@ -94,6 +102,9 @@ const PATHS = {
   close: 'M2 2l8 8M10 2l-8 8',
   arrow: 'M5 12h14M13 6l6 6-6 6',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  profiles: 'M4 5h16M4 12h16M4 19h16M8 3v4M15 10v4M10 17v4',
+  info: 'M12 8h.01M11 12h1v5h1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  chevron: 'M6 9l6 6 6-6',
 }
 
 export function Icon({ name, ...props }) {
@@ -112,6 +123,17 @@ export function Switch({ checked, onChange, disabled, label }) {
       <span />
     </label>
   )
+}
+
+const EFFECTS = {
+  fps: ['Más FPS', 'More FPS'], latency: ['Menos input lag', 'Less input lag'], ping: ['Mejor ping', 'Better ping'], smooth: ['Más fluidez', 'Smoother'],
+  ram: ['Libera RAM', 'Frees RAM'], disk: ['Menos disco', 'Less disk use'], cpu: ['Libera CPU', 'Frees CPU'], stability: ['Más estable', 'More stable']
+}
+
+/** What an optimization aims at, as small labels. */
+export function Effects({ list }) {
+  const { prefs } = useApp()
+  return <>{(list ?? []).filter((e) => EFFECTS[e]).map((e) => <span key={e} className={'pill effect ' + e}>{pick(prefs.language, EFFECTS[e])}</span>)}</>
 }
 
 export function Spinner() {

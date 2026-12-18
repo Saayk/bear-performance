@@ -4,16 +4,19 @@
 //! Tauri app shell: commands the UI calls, native confirmations, tray, start with Windows,
 //! automatic updates and background tasks.
 
+mod advisor;
 mod boost;
 mod catalog;
 mod cleaner;
 mod crosshair;
 mod engine;
+mod explain;
 mod fps;
 mod games;
 mod monitor;
 mod native;
 mod network;
+mod profiles;
 mod spot;
 mod startup;
 mod store;
@@ -101,6 +104,13 @@ impl App {
             dialog = dialog.parent(&window);
         }
         dialog.blocking_show()
+    }
+
+    /// Per-game registry changes for this PC's settings (QoS marks are opt-in; anti-cheat games get no
+    /// registry priority entry).
+    fn game_ops(&self, path: &str) -> Vec<Value> {
+        let exe = path.rsplit('\\').next().unwrap_or(path);
+        catalog::game_ops(path, self.prefs()["gameDscp"] == true, !catalog::anti_cheat(exe))
     }
 
     fn boost_options(&self, extra: Option<String>) -> Options {
@@ -357,6 +367,124 @@ async fn restore_all(app: S<'_>) -> Res<Value> {
     .await
 }
 
+/// Analyzes this PC, saves the result as the app's memory of it and says whether the hardware
+/// changed since the last analysis.
+#[tauri::command]
+async fn analyze_pc(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let specs = advisor::gather();
+        let analysis = advisor::advise(&specs);
+        let mut out = advisor::analysis_json(&specs, &analysis);
+        let previous: Option<Value> = a.engine.recall("pc_profile").and_then(|t| serde_json::from_str(&t).ok());
+        out["changed"] = json!(previous.as_ref().is_some_and(|p| p["fingerprint"] != out["fingerprint"]));
+        out["first"] = json!(previous.is_none());
+        out["analyzedAt"] = json!(store::now_iso());
+        a.engine.remember("pc_profile", Some(&out.to_string()));
+        Ok(out)
+    })
+    .await
+}
+
+/// The saved analysis of this PC, or null when it was never analyzed.
+#[tauri::command]
+async fn pc_profile(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || Ok(a.engine.recall("pc_profile").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null))).await
+}
+
+fn profile_row(a: &App, p: &profiles::Profile, suggested: &str) -> Value {
+    let games: Vec<Value> = store::games(&a.db).into_iter().filter(|g| profiles::matches_game(p, &g.path)).map(|g| json!({ "path": g.path, "name": g.name })).collect();
+    let applied: Option<Value> = a.engine.recall(&format!("profile:{}", p.id)).and_then(|t| serde_json::from_str(&t).ok());
+    let all: Vec<&str> = p.tweaks.to_vec();
+    json!({
+        "id": p.id, "kind": p.kind, "name": p.name, "es": p.es, "en": p.en,
+        "tweaks": p.tweaks, "optional": p.optional, "effects": profiles::effects_of(&all),
+        "advice": p.advice.iter().map(|x| json!({ "es": x.es, "en": x.en, "source": x.source })).collect::<Vec<_>>(),
+        "games": games, "antiCheat": p.exes.iter().any(|e| catalog::anti_cheat(e)),
+        "applied": applied.is_some(), "appliedIds": applied.map(|v| v["tweaks"].clone()).unwrap_or(Value::Null),
+        "suggested": p.id == suggested,
+    })
+}
+
+#[tauri::command]
+async fn profiles_list(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let suggested = a.engine.recall("pc_profile").and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["profile"].as_str().map(str::to_string)).unwrap_or_default();
+        Ok(Value::Array(profiles::PROFILES.iter().map(|p| profile_row(&a, p, &suggested)).collect()))
+    })
+    .await
+}
+
+/// Applies a profile: its optimizations (plus the optional ones the user ticked) and, for a game
+/// profile, the per-game settings of the library games that match. Everything is saved to be undone.
+#[tauri::command]
+async fn apply_profile(app: S<'_>, id: String, extra: Vec<String>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let profile = profiles::find(&id).ok_or("unknown-profile")?;
+        if extra.iter().any(|e| !profile.optional.contains(&e.as_str())) {
+            return Err("invalid-selection".into());
+        }
+        let english = a.english();
+        let mut ids: Vec<String> = profile.tweaks.iter().map(|t| t.to_string()).collect();
+        ids.extend(extra);
+        let names: Vec<String> = catalog::tweaks().iter().filter(|t| ids.iter().any(|i| i == t.id)).map(|t| format!("• {}", if english { t.en[0] } else { t.es[0] })).collect();
+        let games: Vec<store::Game> = store::games(&a.db).into_iter().filter(|g| profiles::matches_game(profile, &g.path)).collect();
+        let game_note_es = if games.is_empty() { String::new() } else { format!("\n\nTambién se ajustarán estos juegos de tu biblioteca: {}.", games.iter().map(|g| g.name.clone()).collect::<Vec<_>>().join(", ")) };
+        let game_note_en = if games.is_empty() { String::new() } else { format!("\n\nThese games in your library will also be tuned: {}.", games.iter().map(|g| g.name.clone()).collect::<Vec<_>>().join(", ")) };
+        if !a.confirm(
+            &format!("Perfil «{}»: se aplicarán estas optimizaciones (todas se pueden restaurar):\n\n{}{game_note_es}", profile.name, names.join("\n")),
+            &format!("Profile \"{}\": these optimizations will be applied (all can be restored):\n\n{}{game_note_en}", profile.name, names.join("\n")),
+        ) {
+            return Ok(Value::Bool(false));
+        }
+        let restore = if a.prefs()["restorePoint"] == true { restore_point() } else { "skipped" };
+        let before: Vec<String> = a.engine.changes().into_iter().map(|c| c.id).collect();
+        let mut report = a.engine.apply(&ids);
+        // Only what this profile newly applied is undone with it; earlier choices stay.
+        let mine: Vec<&str> = ids.iter().map(String::as_str).filter(|i| !before.iter().any(|b| b == i) && a.engine.is_applied(i)).collect();
+        let mut game_ids = Vec::new();
+        for game in &games {
+            let game_id = format!("game:{}", game.path);
+            if a.engine.apply_custom(&game_id, &a.game_ops(&game.path), "none").unwrap_or(false) {
+                game_ids.push(game_id);
+            }
+        }
+        a.engine.remember(&format!("profile:{id}"), Some(&json!({ "tweaks": mine, "games": game_ids, "at": store::now_iso() }).to_string()));
+        report["restorePoint"] = json!(restore);
+        Ok(report)
+    })
+    .await
+}
+
+/// Undoes what a profile applied.
+#[tauri::command]
+async fn restore_profile(app: S<'_>, id: String) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let saved: Value = a.engine.recall(&format!("profile:{id}")).and_then(|t| serde_json::from_str(&t).ok()).ok_or("profile-not-applied")?;
+        if !a.confirm("¿Deshacer lo que aplicó este perfil?", "Undo what this profile applied?") {
+            return Ok(Value::Bool(false));
+        }
+        let mut failed = Vec::new();
+        for key in ["tweaks", "games"] {
+            for item in saved[key].as_array().cloned().unwrap_or_default() {
+                let Some(name) = item.as_str() else { continue };
+                if let Err(error) = a.engine.restore(name) {
+                    failed.push(json!({ "id": name, "error": error }));
+                }
+            }
+        }
+        if failed.is_empty() {
+            a.engine.remember(&format!("profile:{id}"), None);
+        }
+        Ok(json!({ "failed": failed }))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn clean_scan(app: S<'_>) -> Res<Value> {
     let a = app.inner().clone();
@@ -469,6 +597,72 @@ fn open_link(id: String) -> Res<()> {
     }
 }
 
+/// Opens the guide a profile's advice comes from. Only the addresses listed in the profiles open.
+#[tauri::command]
+fn open_source(url: String) -> Res<()> {
+    if !profiles::PROFILES.iter().any(|p| p.advice.iter().any(|a| a.source == url)) {
+        return Err("invalid-link".into());
+    }
+    if native::open_url(&url) {
+        Ok(())
+    } else {
+        Err("open-failed".into())
+    }
+}
+
+/// Starts again with administrator rights (the banner button) and closes this copy.
+#[tauri::command]
+fn relaunch_admin(app: S) -> Res<()> {
+    if app.admin {
+        return Err("already-admin".into());
+    }
+    if native::relaunch_elevated(std::process::id()) {
+        app.handle.exit(0);
+        Ok(())
+    } else {
+        Err("elevation-declined".into())
+    }
+}
+
+/// Exits completely (Game Boost, the crosshair and the FPS session end with it).
+#[tauri::command]
+fn quit_app(app: S) {
+    app.handle.exit(0);
+}
+
+/// "Turn off and exit": Game Boost, the crosshair, the FPS session and start-with-Windows go off and
+/// the app closes. With `restore`, every saved optimization is undone as well.
+#[tauri::command]
+async fn shutdown_app(app: S<'_>, restore: bool) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let (es, en) = if restore {
+            ("Se apagará todo (Game Boost, mira, medidor y inicio con Windows), se deshará cada optimización guardada y Bear Performance se cerrará.", "Everything will be turned off (Game Boost, crosshair, FPS meter and start with Windows), every saved optimization will be undone and Bear Performance will close.")
+        } else {
+            ("Se apagará todo (Game Boost, mira, medidor y inicio con Windows) y Bear Performance se cerrará. Tus optimizaciones de Windows se quedan; puedes deshacerlas desde Restauración cuando quieras.", "Everything will be turned off (Game Boost, crosshair, FPS meter and start with Windows) and Bear Performance will close. Your Windows optimizations stay; undo them from Restore any time.")
+        };
+        if !a.confirm(es, en) {
+            return Ok(Value::Bool(false));
+        }
+        let mut p = a.preferences_view();
+        for key in ["boost", "crosshair", "startup"] {
+            p[key] = json!(false);
+        }
+        let _ = store::save_preferences(&a.db, &p);
+        a.boost.stop();
+        fps::stop();
+        if !cfg!(debug_assertions) {
+            let _ = set_task(false);
+        }
+        if restore {
+            a.engine.restore_all();
+        }
+        a.handle.exit(0);
+        Ok(Value::Bool(true))
+    })
+    .await
+}
+
 // --- FPS --------------------------------------------------------------------------------------------
 
 #[tauri::command]
@@ -562,21 +756,119 @@ fn games_list(app: S) -> Value {
     app.games_view()
 }
 
+/// Adds one game by path: an .exe, a shortcut (.lnk) to one, or a game folder (its main program).
+/// Returns a status the page turns into a message: added, duplicate, not-exe or missing.
+fn add_path(a: &App, raw: &str) -> Value {
+    let mut path = raw.trim().trim_matches('"').replace('/', "\\");
+    if path.to_lowercase().ends_with(".lnk") {
+        match games::resolve_lnk(&path) {
+            Some(target) => path = target,
+            None => return json!({ "status": "missing", "path": raw }),
+        }
+    }
+    let as_path = std::path::Path::new(&path);
+    if as_path.is_dir() {
+        match games::main_exe(as_path) {
+            Some(exe) => path = exe.to_string_lossy().into_owned(),
+            None => return json!({ "status": "no-exe-in-folder", "path": path }),
+        }
+    }
+    if !path.to_lowercase().ends_with(".exe") {
+        return json!({ "status": "not-exe", "path": path });
+    }
+    let file = std::path::Path::new(&path);
+    if !file.is_file() {
+        return json!({ "status": "missing", "path": path });
+    }
+    let name = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let launch = games::infer_launch(&path);
+    if store::add_game(&a.db, &path, &name, launch.as_deref()) {
+        a.restart_boost();
+        json!({ "status": "added", "path": path, "name": name })
+    } else {
+        json!({ "status": "duplicate", "path": path, "name": name })
+    }
+}
+
+fn add_report(a: &App, result: Value) -> Value {
+    let mut view = a.games_view();
+    view["result"] = result;
+    view
+}
+
+fn pick_parent(a: &App, dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    // Without a parent the dialog could open behind the app window (elevated apps especially) and
+    // look like the button did nothing.
+    match a.handle.get_webview_window("main") {
+        Some(window) => dialog.set_parent(&window),
+        None => dialog,
+    }
+}
+
 #[tauri::command]
 async fn add_game(app: S<'_>) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
-        let picked = a.handle.dialog().file().set_title(a.t("Elige el ejecutable del juego", "Choose the game executable")).add_filter(a.t("Programas", "Programs"), &["exe"]).blocking_pick_file();
-        if let Some(path) = picked.and_then(|p| p.into_path().ok()) {
-            let text = path.to_string_lossy().into_owned();
-            if text.to_lowercase().ends_with(".exe") {
-                let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                if store::add_game(&a.db, &text, &name, None) {
-                    a.restart_boost();
+        let dialog = pick_parent(&a, a.handle.dialog().file().set_title(a.t("Elige el juego (.exe o acceso directo)", "Choose the game (.exe or shortcut)")).add_filter(a.t("Juegos y accesos directos", "Games and shortcuts"), &["exe", "lnk"]));
+        let result = match dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) {
+            Some(path) => add_path(&a, &path.to_string_lossy()),
+            None => json!({ "status": "cancelled" }),
+        };
+        Ok(add_report(&a, result))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn add_game_folder(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let dialog = pick_parent(&a, a.handle.dialog().file().set_title(a.t("Elige la carpeta del juego", "Choose the game folder")));
+        let result = match dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) {
+            Some(path) => add_path(&a, &path.to_string_lossy()),
+            None => json!({ "status": "cancelled" }),
+        };
+        Ok(add_report(&a, result))
+    })
+    .await
+}
+
+/// Files dropped on the Games page.
+#[tauri::command]
+async fn add_game_paths(app: S<'_>, paths: Vec<String>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let results: Vec<Value> = paths.iter().take(20).map(|p| add_path(&a, p)).collect();
+        let added = results.iter().filter(|r| r["status"] == "added").count();
+        let mut view = a.games_view();
+        view["result"] = results.into_iter().next().unwrap_or(json!({ "status": "cancelled" }));
+        view["addedCount"] = json!(added);
+        Ok(view)
+    })
+    .await
+}
+
+/// Programs open right now that could be games (the "pick an open app" list).
+#[tauri::command]
+async fn running_apps(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let listed: Vec<String> = store::games(&a.db).into_iter().map(|g| g.path.to_lowercase()).collect();
+        let own = std::process::id();
+        let mut seen = std::collections::HashSet::new();
+        let rows: Vec<Value> = native::app_windows()
+            .into_iter()
+            .filter(|(pid, _)| *pid != own)
+            .filter_map(|(pid, title)| {
+                let path = native::process_path(pid)?;
+                if spot::never_a_game(&path) || !seen.insert(path.to_lowercase()) {
+                    return None;
                 }
-            }
-        }
-        Ok(a.games_view())
+                let name = path.rsplit('\\').next().unwrap_or(&path).trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
+                Some(json!({ "pid": pid, "name": name, "title": title.chars().take(60).collect::<String>(), "path": path, "listed": listed.contains(&path.to_lowercase()) }))
+            })
+            .collect();
+        Ok(Value::Array(rows))
     })
     .await
 }
@@ -636,7 +928,7 @@ async fn quick_play(app: S<'_>, path: String) -> Res<Value> {
         }
         let id = format!("game:{}", game.path);
         if !a.engine.is_applied(&id) {
-            let _ = a.engine.apply_custom(&id, &catalog::game_ops(&game.path), "none");
+            let _ = a.engine.apply_custom(&id, &a.game_ops(&game.path), "none");
         }
         // preferences_view carries "startup" (read from the scheduled task, never stored), which validation needs.
         let mut p = a.preferences_view();
@@ -677,7 +969,7 @@ async fn optimize_game(app: S<'_>, path: String) -> Res<Value> {
         if !store::games(&a.db).iter().any(|g| g.path == path) {
             return Err("unknown-game".into());
         }
-        a.engine.apply_custom(&format!("game:{path}"), &catalog::game_ops(&path), "none")?;
+        a.engine.apply_custom(&format!("game:{path}"), &a.game_ops(&path), "none")?;
         Ok(a.games_view())
     })
     .await
@@ -689,7 +981,7 @@ async fn optimize_all_games(app: S<'_>) -> Res<Value> {
     blocking(move || {
         let failed: Vec<String> = store::games(&a.db)
             .into_iter()
-            .filter(|g| a.engine.apply_custom(&format!("game:{}", g.path), &catalog::game_ops(&g.path), "none").is_err())
+            .filter(|g| a.engine.apply_custom(&format!("game:{}", g.path), &a.game_ops(&g.path), "none").is_err())
             .map(|g| g.name)
             .collect();
         let mut view = a.games_view();
@@ -804,11 +1096,14 @@ fn spot_loop(a: App) {
         let mut spotter = spot::Spotter::default();
         loop {
             std::thread::sleep(Duration::from_secs(5));
-            if a.prefs()["autoDetect"] != true || !a.admin || fps::start().is_err() {
+            // The FPS session (a stream of DirectX events) only runs while something needs it, and
+            // closes a minute after the last use.
+            fps::stop_if_idle(60);
+            if a.prefs()["autoDetect"] != true || !a.admin {
                 continue;
             }
             let listed: Vec<String> = store::games(&a.db).into_iter().map(|g| g.path).collect();
-            match spotter.look(&listed) {
+            match spotter.look(&listed, || fps::start().is_ok()) {
                 Some(spot::Spot::New { path, name }) => {
                     if store::add_game(&a.db, &path, &name, None) {
                         store::record_play(&a.db, &path);
@@ -847,8 +1142,40 @@ fn background_start(a: App) {
     });
 }
 
+/// Headless clean-up used by the uninstaller: puts a crashed Game Boost session back, removes the
+/// start-with-Windows task and, when asked, undoes every saved optimization.
+fn cleanup(restore: bool) {
+    let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("com.bearclient.performance");
+    let engine = Engine::new(store::open(&dir));
+    Boost::new(engine.clone(), Arc::new(|_| {})).recover();
+    if restore {
+        let _ = engine.restore_all();
+    }
+    let _ = set_task(false);
+    for old in OLD_TASKS {
+        sys::exec(&schtasks(), &["/Delete", "/TN", old, "/F"], Duration::from_secs(15));
+    }
+}
+
+static TRAY_HINT: AtomicBool = AtomicBool::new(false);
+
 pub fn run() {
-    let hidden = std::env::args().any(|a| a == "--hidden");
+    let args: Vec<String> = std::env::args().collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    if has("--cleanup") {
+        cleanup(has("--restore"));
+        return;
+    }
+    // Always opens as the normal user; administrator rights are requested once, right here. An
+    // elevated copy (--wait-pid) first waits for the old one to leave. If the request is declined or
+    // impossible (standard account, UAC off) the app goes on in limited mode with a button to retry.
+    let waiting = args.iter().position(|a| a == "--wait-pid").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u32>().ok());
+    if let Some(pid) = waiting {
+        native::wait_for_exit(pid, 10_000);
+    } else if !cfg!(debug_assertions) && !native::is_admin() && !has("--no-elevate") && native::relaunch_elevated(std::process::id()) {
+        return;
+    }
+    let hidden = has("--hidden");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
@@ -910,6 +1237,9 @@ pub fn run() {
                 } else if app.prefs()["tray"] == true {
                     api.prevent_close();
                     let _ = window.hide();
+                    if !TRAY_HINT.swap(true, Ordering::SeqCst) {
+                        app.notify("Bear Performance sigue abierto en la bandeja (junto al reloj). Ábrelo desde allí o ciérralo con «Salir».", "Bear Performance is still running in the tray (next to the clock). Open it from there or close it with \"Exit\".");
+                    }
                 } else {
                     // The crosshair overlay is a window too: closing the main one ends the app.
                     window.app_handle().exit(0);
@@ -921,7 +1251,7 @@ pub fn run() {
             tweaks, apply_tweaks, restore_tweak, restore_all, clean_scan, clean, startup_list, startup_toggle,
             gateway, dns_benchmark, dns_apply, memory, purge_standby, games_list, add_game, detect_games,
             optimize_game, optimize_all_games, quick_play, crosshair_config, restore_game, remove_game, check_update, install_update,
-            update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear
+            update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear, relaunch_admin, quit_app, shutdown_app, add_game_folder, add_game_paths, running_apps, analyze_pc, pc_profile, profiles_list, apply_profile, restore_profile, open_source
         ])
         .build(tauri::generate_context!())
         .expect("Bear Performance failed to start")

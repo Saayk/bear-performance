@@ -12,6 +12,35 @@ export default function Gaming() {
   // Keep the live session status fresh while this page is open.
   useEffect(() => { const id = setInterval(reload, 4000); return () => clearInterval(id) }, [reload])
 
+  const [apps, setApps] = useState(null)
+  const [drag, setDrag] = useState(false)
+
+  const added = (view) => {
+    const r = view?.result
+    if (!r || r.status === 'cancelled') return
+    const name = r.name ?? r.path?.split('\\').pop()
+    const text = {
+      added: t(`${name} añadido a tus juegos.`, `${name} added to your games.`),
+      duplicate: t(`${name} ya estaba en tu lista.`, `${name} was already in your list.`),
+      'not-exe': t('Eso no es un programa (.exe). Elige el .exe del juego, su acceso directo o su carpeta.', 'That is not a program (.exe). Pick the game\'s .exe, its shortcut or its folder.'),
+      missing: t('No encuentro ese archivo. Puede que el acceso directo apunte a algo que ya no existe.', 'I cannot find that file. The shortcut may point to something that no longer exists.'),
+      'no-exe-in-folder': t('No encontré un .exe de juego en esa carpeta.', 'I found no game .exe in that folder.')
+    }[r.status]
+    if (text) toast(text, r.status === 'added' || r.status === 'duplicate' ? 'ok' : 'bad')
+    if (view.addedCount > 1) toast(t(`${view.addedCount} juegos añadidos.`, `${view.addedCount} games added.`), 'ok')
+  }
+
+  async function dropped(e) {
+    e.preventDefault()
+    setDrag(false)
+    // Browsers only give file names; inside the app Tauri exposes the full paths below.
+    toast(t('Arrastra desde el Explorador de Windows o usa «Añadir .exe».', 'Drag from Windows Explorer or use "Add .exe".'), 'info')
+  }
+
+  async function openApps() {
+    try { setApps(await call('running_apps')) } catch (e) { toast(errorText(e, t), 'bad') }
+  }
+
   async function run(key, command, args, done) {
     setBusy(key)
     try {
@@ -33,6 +62,20 @@ export default function Gaming() {
     ['boostPlan', 'Plan de máximo rendimiento al jugar', 'Max performance plan while playing', 'Vuelve a tu plan de energía al salir.', 'Back to your power plan afterwards.'],
     ['boostServices', 'Pausar servicios en segundo plano', 'Pause background services', 'Windows Search, Windows Update, BITS y Optimización de distribución se detienen mientras juegas y vuelven al salir: menos uso de disco y de red.', 'Windows Search, Windows Update, BITS and Delivery Optimization stop while you play and come back afterwards: less disk and network use.']
   ]
+  useEffect(() => {
+    let off
+    import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().onDragDropEvent(async (event) => {
+      const p = event.payload
+      if (p.type === 'over' || p.type === 'enter') setDrag(true)
+      else if (p.type === 'leave') setDrag(false)
+      else if (p.type === 'drop') {
+        setDrag(false)
+        try { const view = await call('add_game_paths', { paths: p.paths }); setData(view); added(view) } catch (e) { toast(errorText(e, t), 'bad') }
+      }
+    })).then((u) => { off = u }).catch(() => undefined)
+    return () => off?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const session = data?.boost?.session
   const top = data?.games?.[0]
 
@@ -124,17 +167,35 @@ export default function Gaming() {
         </div>
       </div>
 
-      <div className="card">
+      {prefs.boost && !prefs.tray && <div className="notice warn">{t('Game Boost solo funciona mientras Bear Performance está abierto: ahora cerrar la ventana cierra la app. Si quieres que siga vigilando tus juegos, minimízala en vez de cerrarla o activa «Seguir en la bandeja al cerrar» en Ajustes.', 'Game Boost only works while Bear Performance is open: closing the window now closes the app. To keep it watching your games, minimize instead of closing or turn on "Keep running in the tray when closed" in Settings.')}</div>}
+
+      {apps && (
+        <div className="card">
+          <div className="card-head"><div><h3>{t('Apps abiertas', 'Open apps')}</h3><p className="sub">{t('Abre tu juego y elígelo aquí para añadirlo.', 'Open your game and pick it here to add it.')}</p></div><button className="btn ghost" onClick={() => setApps(null)}>{t('Cerrar', 'Close')}</button></div>
+          {!apps.length ? <div className="empty">{t('No veo ninguna app candidata. Abre el juego y vuelve a pulsar.', 'I see no candidate app. Open the game and press again.')}</div> : (
+            <div className="list">{apps.map((a) => (
+              <div className="list-row" key={a.path}>
+                <div className="grow"><strong>{a.name}</strong><span className="mono">{a.title} · {a.path}</span></div>
+                {a.listed ? <span className="pill ok">{t('Ya añadido', 'Already added')}</span> : <button className="btn" onClick={() => run('app:' + a.path, 'add_game_paths', { paths: [a.path] }, (v) => { added(v); openApps() })}><Icon name="plus" />{t('Añadir', 'Add')}</button>}
+              </div>
+            ))}</div>
+          )}
+        </div>
+      )}
+
+      <div className={'card' + (drag ? ' dropping' : '')} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={dropped}>
         <div className="card-head">
           <div>
             <h3>{t('Tus juegos', 'Your games')}</h3>
-            <p className="sub">{t('Optimizar un juego: GPU de alto rendimiento, sin optimizaciones de pantalla completa, prioridad alta y tráfico de red prioritario (DSCP 46).', 'Optimizing a game: high-performance GPU, no fullscreen optimizations, high priority and priority network traffic (DSCP 46).')}</p>
+            <p className="sub">{t('Optimizar un juego: GPU de alto rendimiento y sin optimizaciones de pantalla completa; prioridad alta de CPU solo en juegos sin anti-cheat (Game Boost la da en vivo a los demás). La prioridad de red (DSCP) es opcional en Ajustes. Puedes añadir un .exe, un acceso directo, la carpeta del juego, arrastrarlo aquí o elegir una app abierta.', 'Optimizing a game: high-performance GPU and no fullscreen optimizations; high CPU priority only for games without anti-cheat (Game Boost gives it live to the others). Network priority (DSCP) is optional in Settings. You can add an .exe, a shortcut, the game folder, drag it here or pick an open app.')}</p>
           </div>
           <div className="row">
             <button className="btn" disabled={!!busy} onClick={() => run('detect', 'detect_games', undefined, (v) => toast(t(`${v.found} juegos encontrados, ${v.added} nuevos.`, `${v.found} games found, ${v.added} new.`), 'ok'))}>
               {busy === 'detect' ? <Spinner /> : <Icon name="search" />}{t('Buscar juegos', 'Find games')}
             </button>
-            <button className="btn" disabled={!!busy} onClick={() => run('add', 'add_game')}><Icon name="plus" />{t('Añadir .exe', 'Add .exe')}</button>
+            <button className="btn" disabled={!!busy} onClick={() => run('add', 'add_game', undefined, added)}>{busy === 'add' ? <Spinner /> : <Icon name="plus" />}{t('Añadir .exe', 'Add .exe')}</button>
+            <button className="btn" disabled={!!busy} onClick={() => run('folder', 'add_game_folder', undefined, added)}>{busy === 'folder' ? <Spinner /> : <Icon name="plus" />}{t('Añadir carpeta', 'Add folder')}</button>
+            <button className="btn" disabled={!!busy} onClick={openApps}><Icon name="search" />{t('Elegir una app abierta', 'Pick an open app')}</button>
             <button className="btn primary" disabled={!!busy || !data?.games?.some((g) => !g.optimized)} onClick={() => run('all', 'optimize_all_games', undefined, (v) => v.failed?.length && toast(t('No se pudo con: ', 'Failed for: ') + v.failed.join(', '), 'bad'))}>
               {busy === 'all' ? <Spinner /> : <Icon name="bolt" />}{t('Optimizar todos', 'Optimize all')}
             </button>

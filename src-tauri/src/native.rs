@@ -550,8 +550,98 @@ pub fn open_as_user(target: &str) -> bool {
     unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), 1) > 32 }
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn WaitForSingleObject(handle: HANDLE, ms: u32) -> u32;
+}
+
+/// Arguments for the elevated copy of ourselves: it waits for `pid` to leave before it starts, so the
+/// single-instance check never hands the new window to the old, non-elevated one.
+pub fn elevated_params(pid: u32) -> String {
+    format!("--wait-pid {pid}")
+}
+
+/// Asks Windows (UAC) to start this program again as administrator. True when the request went
+/// through; false when it was declined or failed. The caller exits right after a true.
+pub fn relaunch_elevated(wait_pid: u32) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let (op, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&elevated_params(wait_pid)));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), 1) > 32 }
+}
+
+/// Waits (up to `ms`) for another process to exit. Returns at once when it cannot be opened.
+pub fn wait_for_exit(pid: u32, ms: u32) {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, ms);
+            CloseHandle(h);
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct SYSTEM_POWER_STATUS {
+    ac_line: u8,
+    battery_flag: u8,
+    battery_percent: u8,
+    system_flag: u8,
+    life_time: u32,
+    full_life_time: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetSystemPowerStatus(status: *mut SYSTEM_POWER_STATUS) -> i32;
+}
+
+/// Does this PC have a battery (a laptop or tablet)? Desktops report "no system battery" (128).
+pub fn has_battery() -> bool {
+    static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let mut status = SYSTEM_POWER_STATUS::default();
+        unsafe { GetSystemPowerStatus(&mut status) != 0 && status.battery_flag != 128 && status.battery_flag != 255 }
+    })
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn EnumWindows(callback: unsafe extern "system" fn(HANDLE, isize) -> i32, lparam: isize) -> i32;
+    fn IsWindowVisible(hwnd: HANDLE) -> i32;
+    fn GetWindow(hwnd: HANDLE, cmd: u32) -> HANDLE;
+    fn GetWindowTextLengthW(hwnd: HANDLE) -> i32;
+}
+
+unsafe extern "system" fn collect_window(hwnd: HANDLE, lparam: isize) -> i32 {
+    const GW_OWNER: u32 = 4;
+    if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() && GetWindowTextLengthW(hwnd) > 0 {
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let title = text_of(|b, n| GetWindowTextW(hwnd, b, n));
+        (*(lparam as *mut Vec<(u32, String)>)).push((pid, title));
+    }
+    1
+}
+
+/// Programs with a visible top-level window: (process id, window title). The "pick an open app" list.
+pub fn app_windows() -> Vec<(u32, String)> {
+    let mut found: Vec<(u32, String)> = Vec::new();
+    unsafe { EnumWindows(collect_window, &mut found as *mut Vec<(u32, String)> as isize) };
+    found
+}
+
 /// Starts a program with arguments (inherits this process' rights).
 pub fn open_with(file: &str, params: &str) -> bool {
     let (op, file, params) = (wide("open"), wide(file), wide(params));
     unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), 1) > 32 }
+}
+
+#[cfg(test)]
+mod elevation_tests {
+    #[test]
+    fn elevated_params_wait_for_the_old_process() {
+        assert_eq!(super::elevated_params(123), "--wait-pid 123");
+    }
 }

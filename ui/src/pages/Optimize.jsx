@@ -1,15 +1,17 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useMemo, useState } from 'react'
 import { call } from '../api.js'
-import { Icon, PageHead, Spinner, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
+import { Effects, Icon, PageHead, Spinner, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
 const REBOOT = { none: null, relogin: ['Al cerrar sesión', 'After sign-out'], restart: ['Tras reiniciar', 'After restart'] }
 
 export default function Optimize() {
   const t = useT()
   const toast = useToast()
-  const { prefs } = useApp()
+  const { prefs, navigate } = useApp()
   const { data, loading, reload } = useCommand('tweaks')
+  const [details, setDetails] = useState(() => new Set())
+  const flip = (id) => setDetails((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [selected, setSelected] = useState(() => new Set())
   const [busy, setBusy] = useState(false)
 
@@ -50,6 +52,9 @@ export default function Optimize() {
         <button className="btn ghost" onClick={reload} disabled={loading}><Icon name="refresh" />{t('Volver a comprobar', 'Check again')}</button>
       </PageHead>
 
+      {data?.laptop && <div className="notice">{t('Detectamos un portátil: usamos el plan «Alto rendimiento», los ajustes de núcleos, USB y PCIe solo con el cargador puesto, y no recomendamos el estrangulamiento de energía. Para jugar, enchúfalo.', 'We detected a laptop: we use the "High performance" plan, core, USB and PCIe settings only when plugged in, and we do not recommend the power throttling tweak. To play, plug it in.')}</div>}
+      <div className="notice info-line"><Icon name="profiles" />{t('¿Prefieres algo hecho a medida? Los perfiles agrupan optimizaciones para tu PC o para juegos como Fortnite, VALORANT o CS2.', 'Prefer something tailored? Profiles bundle optimizations for your PC or for games like Fortnite, VALORANT or CS2.')}<button className="link" onClick={() => navigate('profiles')}>{t('Ver perfiles', 'See profiles')}</button></div>
+
       <div className="presets">
         <div className="card preset">
           <span className="tag">{t('Recomendado', 'Recommended')}</span>
@@ -87,6 +92,14 @@ export default function Optimize() {
                   <div>
                     <strong>{pick(prefs.language, [x.es[0], x.en[0]])}</strong>
                     <p>{pick(prefs.language, [x.es[1], x.en[1]])}</p>
+                    {x.detail && (
+                      <>
+                        <button className="more" aria-expanded={details.has(x.id)} onClick={(e) => { e.stopPropagation(); flip(x.id) }}>
+                          <Icon name="chevron" style={{ transform: details.has(x.id) ? 'rotate(180deg)' : 'none' }} />{t('¿Qué hace exactamente?', 'What exactly does it do?')}
+                        </button>
+                        {details.has(x.id) && <div className="detail" onClick={(e) => e.stopPropagation()}><p>{pick(prefs.language, x.detail)}</p><div className="meta"><Effects list={x.effects} /></div></div>}
+                      </>
+                    )}
                   </div>
                   <div className="meta">
                     {x.state === 'applied' && <span className="pill ok">{t('Aplicado', 'Applied')}</span>}

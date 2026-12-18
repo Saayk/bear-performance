@@ -5,35 +5,38 @@ import { call } from './api.js'
 import { Icon, Spinner, Switch, errorText, useApp } from './ui.jsx'
 
 const PROFILES = [
+  ['mypc', 'Perfil para mi PC', 'Profile for my PC', 'El perfil que mejor le sienta a tu hardware, según el análisis. Se explica todo y se puede deshacer.', 'The profile that best suits your hardware, based on the analysis. Everything is explained and can be undone.', 'profiles'],
   ['recommended', 'Recomendado', 'Recommended', 'Todo lo seguro y probado. Ideal para cualquier PC.', 'Everything safe and proven. Right for any PC.', 'bolt'],
   ['extreme', 'Extremo', 'Extreme', 'Lo recomendado más los ajustes avanzados. Máximos FPS; algo más de consumo.', 'Recommended plus the advanced tweaks. Maximum FPS; a little more power draw.', 'sparkle'],
   ['boost', 'Solo Game Boost', 'Game Boost only', 'No toca Windows: solo prepara el PC mientras juegas.', 'Leaves Windows alone: only gets the PC ready while you play.', 'gaming'],
   ['none', 'Ahora no', 'Not now', 'Lo eliges tú más tarde desde Optimizar.', 'Pick things yourself later from Optimize.', 'clock']
 ]
 
+// [page, es title, en title, es text, en text, optional CSS selector to highlight]
 const TOUR = [
-  ['overview', 'Resumen', 'Overview', 'Tu PC de un vistazo: cuánto está optimizado, CPU, GPU y RAM en vivo.', 'Your PC at a glance: how optimized it is, live CPU, GPU and RAM.'],
-  ['optimize', 'Optimizar', 'Optimize', '33 optimizaciones de Windows. Cada una dice qué hace, si es avanzada y si necesita reiniciar.', '33 Windows optimizations. Each says what it does, whether it is advanced and if it needs a restart.'],
-  ['gaming', 'Juegos', 'Games', 'Tus juegos se detectan solos. Pulsa «Jugar» y se abren en modo extremo con Game Boost al máximo; al cerrarlos todo vuelve a como estaba.', 'Your games are spotted by themselves. Press "Play" and they open in extreme mode with full Game Boost; when they close everything goes back.'],
-  ['fps', 'FPS', 'FPS', 'Mide tus FPS y compáralos con y sin Bear Performance para ver la diferencia de verdad.', 'Measure your FPS and compare with and without Bear Performance to see the real difference.'],
-  ['crosshair', 'Mira', 'Crosshair', '42 miras para poner en el centro exacto de la pantalla, encima de cualquier juego, con el color y tamaño que quieras.', '42 crosshairs to put in the exact centre of the screen, above any game, in the colour and size you want.'],
-  ['cleaner', 'Limpieza', 'Cleanup', 'Libera espacio: temporales, volcados y caché de Windows Update.', 'Free up space: temp files, crash dumps and the Windows Update cache.'],
+  ['overview', 'Resumen y «Tu PC»', 'Overview and "Your PC"', 'Tu PC de un vistazo: qué tan optimizado está y CPU, GPU y RAM en vivo. Debajo está «Tu PC»: la memoria de Bear Performance con tu hardware, qué perfil te conviene y por qué.', 'Your PC at a glance: how optimized it is and live CPU, GPU and RAM. Below is "Your PC": Bear Performance\'s memory of your hardware, which profile suits it and why.'],
+  ['profiles', 'Perfiles', 'Profiles', 'Perfiles generales y uno por juego (Fortnite, VALORANT, CS2, Apex…). Cada uno te explica, optimización por optimización, qué hace en tu PC, y se deshace con un clic. Los consejos de dentro del juego citan su fuente.', 'General profiles and one per game (Fortnite, VALORANT, CS2, Apex…). Each explains, optimization by optimization, what it does to your PC, and undoes in one click. In-game tips cite their source.'],
+  ['optimize', 'Optimizar', 'Optimize', 'Todas las optimizaciones de Windows, cada una con «¿Qué hace exactamente?»: qué cambia, a quién ayuda y qué cuesta. Nada se aplica sin que lo elijas.', 'Every Windows optimization, each with "What exactly does it do?": what it changes, who it helps and what it costs. Nothing is applied unless you choose it.'],
+  ['gaming', 'Juegos y Game Boost', 'Games and Game Boost', 'Añade juegos con un .exe, un acceso directo, su carpeta, arrastrándolos o eligiendo una app abierta. «Jugar» los abre con Game Boost; al cerrarlos todo vuelve a como estaba.', 'Add games with an .exe, a shortcut, its folder, by dragging or by picking an open app. "Play" opens them with Game Boost; when they close everything goes back.'],
+  ['fps', 'FPS', 'FPS', 'Mide tus FPS y compáralos con y sin Bear Performance para ver la diferencia de verdad, sin fiarte de promesas.', 'Measure your FPS and compare with and without Bear Performance to see the real difference, not promises.'],
+  ['crosshair', 'Mira', 'Crosshair', '42 miras para poner en el centro exacto de la pantalla, encima de cualquier juego.', '42 crosshairs to put at the exact centre of the screen, above any game.'],
   ['restore', 'Restaurar', 'Restore', '¿Algo no te convence? Desde aquí deshaces cualquier cambio, uno o todos.', 'Not convinced by something? Undo any change here, one or all of them.'],
-  ['settings', 'Ajustes', 'Settings', 'Idioma, transparencias, actualizaciones y los enlaces a Discord y GitHub.', 'Language, transparency, updates and the Discord and GitHub links.']
+  ['settings', 'Ajustes', 'Settings', 'Idioma, bandeja, prioridad de red por juego, actualizaciones y volver a analizar tu PC.', 'Language, tray, network priority per game, updates and re-analyzing your PC.'],
+  ['overview', 'Apagar y cerrar', 'Turn off and quit', 'Este botón apaga Bear Performance cuando quieras: solo cerrar la app, apagar Game Boost y el inicio con Windows, o deshacer todo y salir. También puedes desinstalarlo desde Windows y te ofrece restaurar tu PC.', 'This button turns Bear Performance off whenever you want: just close the app, turn off Game Boost and start with Windows, or undo everything and quit. You can also uninstall it from Windows and it offers to restore your PC.', '.power']
 ]
 
-function Spotlight({ id }) {
+function Spotlight({ id, selector }) {
   const [box, setBox] = useState(null)
   useLayoutEffect(() => {
     const place = () => {
-      const el = document.querySelector(`.tab[data-tab="${id}"]`)
+      const el = document.querySelector(selector ?? `.tab[data-tab="${id}"]`)
       if (el) { const r = el.getBoundingClientRect(); setBox({ x: r.left, y: r.top, w: r.width, h: r.height }) }
     }
     place()
     const late = setTimeout(place, 350)
     window.addEventListener('resize', place)
     return () => { clearTimeout(late); window.removeEventListener('resize', place) }
-  }, [id])
+  }, [id, selector])
   if (!box) return null
   return <div className="spot" style={{ left: box.x - 6, top: box.y - 6, width: box.w + 12, height: box.h + 12 }} />
 }
@@ -41,13 +44,23 @@ function Spotlight({ id }) {
 export default function Welcome({ onClose }) {
   const { prefs, savePrefs, navigate } = useApp()
   const t = (es, en) => (prefs.language === 'en' ? en : es)
-  const [step, setStep] = useState('hello') // hello → setup → apply → tour
-  const [profile, setProfile] = useState('recommended')
+  const [step, setStep] = useState('hello') // hello → analyze → setup → apply → tour
+  const [profile, setProfile] = useState('mypc')
+  const [analysis, setAnalysis] = useState(null)
+  const [analysisError, setAnalysisError] = useState('')
   const [opts, setOpts] = useState({ boost: true, startup: true, autoUpdate: prefs.autoUpdate, transparency: prefs.transparency, motion: prefs.motion })
   const [result, setResult] = useState(null)
   const [stop, setStop] = useState(0)
 
   useEffect(() => { if (step === 'tour') navigate(TOUR[stop][0]) }, [step, stop, navigate])
+
+  useEffect(() => {
+    if (step !== 'analyze' || analysis) return
+    let alive = true
+    call('analyze_pc').then((a) => { if (alive) setAnalysis(a) }).catch((e) => { if (alive) setAnalysisError(errorText(e, t)) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
 
   async function finish() {
     await savePrefs({ ...prefs, onboarded: true })
@@ -60,6 +73,11 @@ export default function Welcome({ onClose }) {
     if (profile === 'none' || profile === 'boost') { setStep('tour'); return }
     setStep('apply')
     try {
+      if (profile === 'mypc') {
+        const report = await call('apply_profile', { id: analysis?.profile ?? 'seguro', extra: [] })
+        setResult(report === false ? { applied: [], failed: [], reboot: 'none' } : report)
+        return
+      }
       const list = (await call('tweaks')).tweaks.filter((x) => x.state === 'off' && (profile === 'extreme' || x.recommended)).map((x) => x.id)
       const report = list.length ? await call('apply_tweaks', { ids: list }) : { applied: [], failed: [], reboot: 'none' }
       setResult(report === false ? { applied: [], failed: [], reboot: 'none' } : report)
@@ -69,16 +87,16 @@ export default function Welcome({ onClose }) {
   }
 
   if (step === 'tour') {
-    const [id, es, en, des, den] = TOUR[stop]
+    const [id, es, en, des, den, selector] = TOUR[stop]
     const last = stop === TOUR.length - 1
     return (
       <div className="tour" role="dialog" aria-label={t('Tour', 'Tour')}>
-        <Spotlight id={id} />
-        <div className="tour-card" key={id}>
+        <Spotlight id={id} selector={selector} />
+        <div className="tour-card" key={stop}>
           <div className="tour-head"><span className="tag">{stop + 1} / {TOUR.length}</span><button className="link" onClick={finish}>{t('Saltar tour', 'Skip tour')}</button></div>
           <h3>{t(es, en)}</h3>
           <p>{t(des, den)}</p>
-          <div className="tour-dots">{TOUR.map((x, i) => <i key={x[0]} className={i === stop ? 'on' : ''} />)}</div>
+          <div className="tour-dots">{TOUR.map((x, i) => <i key={i} className={i === stop ? 'on' : ''} />)}</div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             {stop > 0 && <button className="btn ghost" onClick={() => setStop(stop - 1)}>{t('Atrás', 'Back')}</button>}
             <button className="btn primary" onClick={() => (last ? finish() : setStop(stop + 1))}>{last ? t('¡A jugar!', "Let's play!") : t('Siguiente', 'Next')}</button>
@@ -104,8 +122,49 @@ export default function Welcome({ onClose }) {
             </div>
             <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
               <button className="btn ghost" onClick={finish}>{t('Saltar', 'Skip')}</button>
-              <button className="btn primary big" onClick={() => setStep('setup')}>{t('Empezar', 'Get started')}<Icon name="arrow" /></button>
+              <button className="btn primary big" onClick={() => setStep('analyze')}>{t('Empezar', 'Get started')}<Icon name="arrow" /></button>
             </div>
+          </>
+        )}
+
+        {step === 'analyze' && (
+          <>
+            {!analysis && !analysisError ? (
+              <>
+                <div className="welcome-spin"><Spinner /></div>
+                <h2>{t('Analizando tu PC…', 'Analyzing your PC…')}</h2>
+                <p className="sub">{t('Leemos procesador, gráfica, RAM, discos y red. No sale nada de tu PC.', 'We read processor, graphics, RAM, disks and network. Nothing leaves your PC.')}</p>
+              </>
+            ) : analysisError ? (
+              <>
+                <h2>{t('No pude analizar tu PC', 'I could not analyze your PC')}</h2>
+                <p className="sub">{analysisError}</p>
+                <div className="row" style={{ justifyContent: 'center' }}><button className="btn primary big" onClick={() => { setProfile('recommended'); setStep('setup') }}>{t('Continuar sin análisis', 'Continue without analysis')}<Icon name="arrow" /></button></div>
+              </>
+            ) : (
+              <>
+                <h2>{t('Así es tu PC', 'This is your PC')}</h2>
+                <div className="specs">
+                  {[
+                    [t('Procesador', 'Processor'), `${analysis.specs.cpu || '—'} · ${analysis.specs.cores} ${t('hilos', 'threads')}`],
+                    [t('Gráfica', 'Graphics'), analysis.specs.gpus.join(' + ') || '—'],
+                    ['RAM', `${analysis.specs.ramGb} GB`],
+                    [t('Almacenamiento', 'Storage'), [analysis.specs.ssd && 'SSD', analysis.specs.hdd && 'HDD'].filter(Boolean).join(' + ') || '—'],
+                    [t('Tipo', 'Type'), analysis.specs.laptop ? t('Portátil', 'Laptop') : t('Sobremesa', 'Desktop')],
+                    [t('Red', 'Network'), analysis.specs.wifiOnly ? 'Wi-Fi' : t('Cable / mixta', 'Cable / mixed')]
+                  ].map(([k, v]) => <div key={k}><span>{k}</span><strong title={v}>{v}</strong></div>)}
+                </div>
+                <div className="notice ok" style={{ textAlign: 'left' }}>
+                  <strong>{t('Te conviene el perfil «', 'The profile for you is "')}{{ seguro: 'Seguro', competitivo: 'Competitivo', maximo: 'Máximo', portatil: t('Portátil', 'Laptop') }[analysis.profile]}{t('».', '".')}</strong>
+                </div>
+                <ul className="reasons">{analysis.reasons.slice(0, 4).map((r, i) => <li key={i}>{t(r.es, r.en)}</li>)}</ul>
+                <p className="sub">{t('Guardamos este análisis como la memoria de tu PC; si cambias de hardware te lo avisaremos.', 'We save this analysis as your PC\'s memory; if your hardware changes we will tell you.')}</p>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <button className="btn ghost" onClick={() => setStep('hello')}>{t('Atrás', 'Back')}</button>
+                  <button className="btn primary big" onClick={() => setStep('setup')}>{t('Continuar', 'Continue')}<Icon name="arrow" /></button>
+                </div>
+              </>
+            )}
           </>
         )}
 
@@ -113,7 +172,7 @@ export default function Welcome({ onClose }) {
           <>
             <h2>{t('¿Cómo quieres optimizar?', 'How do you want to optimize?')}</h2>
             <div className="choices">
-              {PROFILES.map(([id, es, en, des, den, icon]) => (
+              {PROFILES.filter(([id]) => id !== 'mypc' || analysis).map(([id, es, en, des, den, icon]) => (
                 <button key={id} className={'choice' + (profile === id ? ' on' : '')} onClick={() => setProfile(id)}>
                   <Icon name={icon} />
                   <strong>{t(es, en)}</strong>
@@ -136,8 +195,8 @@ export default function Welcome({ onClose }) {
               ))}
             </div>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <button className="btn ghost" onClick={() => setStep('hello')}>{t('Atrás', 'Back')}</button>
-              <button className="btn primary big" onClick={start}>{profile === 'recommended' || profile === 'extreme' ? t('Optimizar y continuar', 'Optimize and continue') : t('Continuar', 'Continue')}<Icon name="arrow" /></button>
+              <button className="btn ghost" onClick={() => setStep(analysis ? 'analyze' : 'hello')}>{t('Atrás', 'Back')}</button>
+              <button className="btn primary big" onClick={start}>{profile === 'mypc' || profile === 'recommended' || profile === 'extreme' ? t('Optimizar y continuar', 'Optimize and continue') : t('Continuar', 'Continue')}<Icon name="arrow" /></button>
             </div>
           </>
         )}

@@ -38,6 +38,12 @@ pub struct Spotter {
     done: HashSet<u32>,
 }
 
+/// Programs that are never games: ordinary apps, launchers and anything inside the Windows folder.
+pub fn never_a_game(path: &str) -> bool {
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()).to_lowercase();
+    NOT_GAMES.contains(&stem(path).as_str()) || path.to_lowercase().starts_with(&format!("{windir}\\"))
+}
+
 fn stem(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path).to_lowercase();
     file.strip_suffix(".exe").unwrap_or(&file).to_string()
@@ -54,8 +60,11 @@ fn name_for(title: &str, path: &str) -> String {
 }
 
 impl Spotter {
-    /// One look (every ~5 s). `listed`: paths of the games already in the list.
-    pub fn look(&mut self, listed: &[String]) -> Option<Spot> {
+    /// One look (every ~5 s). `listed`: paths of the games already in the list. `need_fps` is called
+    /// only when frame counts are really needed (an unlisted program that could be a game) and starts
+    /// the FPS session; it returns false when that is not possible. Listed games and ordinary
+    /// programs never cost an FPS session.
+    pub fn look(&mut self, listed: &[String], mut need_fps: impl FnMut() -> bool) -> Option<Spot> {
         if self.done.len() > 400 {
             self.done.clear();
         }
@@ -78,6 +87,9 @@ impl Spotter {
             return Some(Spot::Played { path });
         }
         let known = boost::KNOWN_GAMES.contains(&file.as_str());
+        if !need_fps() {
+            return None;
+        }
         let drawing = fps::live()["apps"].as_array().is_some_and(|apps| apps.iter().any(|a| a["pid"] == front.pid && a["fps"].as_f64().unwrap_or(0.0) >= MIN_FPS));
         if !(drawing && (front.fullscreen || known)) {
             self.streak.remove(&front.pid);

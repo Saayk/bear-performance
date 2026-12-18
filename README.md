@@ -14,7 +14,24 @@ anuncios y sin telemetría.
 cleanup, standby memory and a Game Boost that gets the PC ready when a game opens. No accounts, no
 ads and no telemetry.
 
-## Novedades 0.5.0 / What's new
+## Novedades 0.5.2 / What's new
+
+- **Perfiles / Profiles**: cuatro perfiles generales (Seguro, Competitivo, Máximo, Portátil) y uno por juego (Fortnite, VALORANT, CS2, Apex, Call of Duty/Warzone, League of Legends, Minecraft, GTA V, Rainbow Six Siege, Overwatch 2, Rust y Roblox). Cada uno explica, optimización por optimización, qué hace en tu PC; los consejos de dentro del juego citan la guía de la que salen. Todo se deshace con un clic.
+  Four general profiles (Safe, Competitive, Maximum, Laptop) and one per game. Each explains, optimization by optimization, what it does to your PC; in-game tips cite the guide they come from. Everything undoes in one click.
+- **Análisis del PC / PC analysis**: al empezar lee tu hardware (CPU, GPU, RAM, discos, red, portátil o sobremesa), lo guarda como memoria de tu PC, te dice qué perfil te conviene y por qué, y avisa si cambias de hardware.
+  On first start it reads your hardware, saves it as your PC's memory, tells you which profile suits it and why, and warns if your hardware changes.
+- **Cada optimización explicada / Every optimization explained**: «¿Qué hace exactamente?» dice qué cambia, a quién ayuda y qué cuesta.
+- **Apagar y desinstalar / Turn off and uninstall**: botón de apagado (cerrar, apagar Game Boost/mira/inicio, o deshacer todo y salir). Cerrar la ventana cierra la app salvo que actives la bandeja. El desinstalador quita la tarea de inicio y ofrece restaurar tu PC.
+  Power button (quit, turn off Game Boost/crosshair/startup, or undo everything and quit). Closing the window quits unless the tray is on. The uninstaller removes the startup task and offers to restore your PC.
+- **Arranque como administrador / Admin start**: ya no exige administrador para abrir; si hace falta, pide permiso y, si lo rechazas, la app sigue abierta con un aviso y un botón para reintentarlo.
+  No longer requires administrator just to open; if needed it asks, and if you decline the app stays open with a notice and a retry button.
+- **Menos ping y menos tirones / Less ping and stutter**: los lectores de temperatura y GPU solo corren mientras miras la pestaña y no durante un juego; el medidor de FPS solo se enciende al usarlo; la prioridad de red por juego (DSCP) pasa a ser opcional; Ultimate Performance ya no se usa en portátiles; HAGS, pantalla completa exclusiva y QoS ya no están en lo recomendado; los juegos con anti-cheat no reciben cambios de registro.
+  Temperature and GPU readers only run while you look at the tab and not during a game; the FPS meter only turns on when used; per-game network priority (DSCP) is now optional; Ultimate Performance is no longer used on laptops; HAGS, exclusive fullscreen and QoS are no longer recommended; anti-cheat games get no registry changes.
+- **Juegos / Games**: añade un .exe, un acceso directo (.lnk), la carpeta del juego, arrástralo o elige una app abierta; avisa si ya estaba o si no es un .exe; los juegos añadidos a mano arrancan por Steam/Epic/Riot. El selector de archivos ya no se esconde detrás de la ventana.
+  Add an .exe, a shortcut (.lnk), the game folder, drag it in or pick an open app; it says if it was already there or is not an .exe; manually added games start through Steam/Epic/Riot. The file picker no longer hides behind the window.
+- **Bienvenida y tour nuevos / New welcome and tour**.
+
+## Novedades 0.5.0
 
 - **Mira / Crosshair**: 42 formas, 12 colores más uno libre, tamaño, grosor, hueco, opacidad, borde y ajuste fino de posición. Se dibuja en el centro exacto del monitor donde juegas, encima de todo, como una capa de Windows (no se inyecta en el juego). Funciona en ventana y pantalla completa sin bordes.
   42 shapes, 12 colours plus a custom one, size, thickness, gap, opacity, outline and fine position. Drawn in the exact centre of the monitor you play on, above everything, as a Windows layer (nothing is injected into the game). Works in windowed and borderless full screen.

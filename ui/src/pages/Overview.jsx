@@ -1,5 +1,7 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
-import { Icon, Ring, Spark, bytes, uptime, useApp, useCommand, useCountUp, useT } from '../ui.jsx'
+import { call } from '../api.js'
+import { useState } from 'react'
+import { Icon, Ring, Spark, Spinner, bytes, uptime, useApp, useCommand, useCountUp, useT } from '../ui.jsx'
 
 function Metric({ icon, label, value, unit, values, foot }) {
   const shown = useCountUp(value, 700)
@@ -18,6 +20,16 @@ export default function Overview() {
   const { samples, live, navigate, prefs } = useApp()
   const tweaks = useCommand('tweaks')
   const hardware = useCommand('hardware')
+  const memory = useCommand('pc_profile')
+  const profiles = useCommand('profiles_list')
+  const [analyzing, setAnalyzing] = useState(false)
+  async function analyze() {
+    setAnalyzing(true)
+    try { memory.setData(await call('analyze_pc')); profiles.reload() } finally { setAnalyzing(false) }
+  }
+  const mine = memory.data
+  const suggested = profiles.data?.find((p) => p.id === mine?.profile)
+  const TIER = { low: ['Gama baja / media-baja', 'Entry to mid-low'], mid: ['Gama media', 'Mid-range'], high: ['Gama alta', 'High-end'] }
 
   const list = tweaks.data?.tweaks ?? []
   const supported = list.filter((x) => x.state !== 'unsupported')
@@ -61,6 +73,26 @@ export default function Overview() {
         <div><span>{t('Gráfica', 'Graphics')}</span><strong title={gpuName}>{gpuName ?? '—'}</strong></div>
         <div><span>Windows</span><strong>{system ? system.Caption?.replace('Microsoft ', '') + ' · ' + system.BuildNumber : '—'}</strong></div>
         <div><span>{t('Encendido', 'Uptime')}</span><strong>{uptime(live?.uptime)}</strong></div>
+      </div>
+
+      <div className="card mypc">
+        <div className="card-head">
+          <div>
+            <span className="tag">{t('Tu PC · memoria de Bear Performance', 'Your PC · Bear Performance memory')}</span>
+            <h3>{mine ? t(TIER[mine.tier][0], TIER[mine.tier][1]) + (mine.specs.laptop ? t(' · portátil', ' · laptop') : '') : t('Aún no he analizado tu PC', 'I have not analyzed your PC yet')}</h3>
+            <p className="sub">{mine ? t(`${mine.specs.cores} hilos · ${mine.specs.ramGb} GB de RAM · ${mine.specs.gpus.join(' + ') || 'GPU desconocida'}${mine.specs.ssd ? ' · SSD' : ''}${mine.specs.hdd ? ' · HDD' : ''}`, `${mine.specs.cores} threads · ${mine.specs.ramGb} GB RAM · ${mine.specs.gpus.join(' + ') || 'unknown GPU'}${mine.specs.ssd ? ' · SSD' : ''}${mine.specs.hdd ? ' · HDD' : ''}`) : t('Lo analizo para decirte qué configuración le sienta mejor y por qué.', 'I analyze it to tell you which setup suits it best and why.')}</p>
+          </div>
+          <div className="row">
+            <button className="btn" disabled={analyzing} onClick={analyze}>{analyzing ? <Spinner /> : <Icon name="search" />}{mine ? t('Analizar de nuevo', 'Analyze again') : t('Analizar mi PC', 'Analyze my PC')}</button>
+            {suggested && <button className="btn primary" onClick={() => navigate('profiles')}><Icon name="profiles" />{t('Perfil: ', 'Profile: ') + suggested.name}</button>}
+          </div>
+        </div>
+        {mine?.changed && <div className="notice warn" style={{ marginBottom: 10 }}>{t('Tu hardware cambió desde el último análisis: revisa las recomendaciones.', 'Your hardware changed since the last analysis: check the recommendations.')}</div>}
+        {mine && (
+          <ul className="reasons">
+            {mine.reasons.slice(0, 4).map((r, i) => <li key={i}>{t(r.es, r.en)}</li>)}
+          </ul>
+        )}
       </div>
 
       <div className="grid two">

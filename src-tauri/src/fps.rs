@@ -115,6 +115,34 @@ struct Frames {
 static FRAMES: Mutex<Option<Frames>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static FREQ: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+/// QPC-independent clock of the last time something used the session (page, recording, game spotting).
+static LAST_USE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Marks the session as in use now.
+pub fn touch_use() {
+    if let Ok(mut t) = LAST_USE.lock() {
+        *t = Some(std::time::Instant::now());
+    }
+}
+
+/// Seconds since the session was last used (u64::MAX when never).
+pub fn idle_secs() -> u64 {
+    LAST_USE.lock().ok().and_then(|t| *t).map(|t| t.elapsed().as_secs()).unwrap_or(u64::MAX)
+}
+
+fn recording_now() -> bool {
+    FRAMES.lock().ok().and_then(|g| g.as_ref().map(|f| f.recording.is_some())).unwrap_or(false)
+}
+
+/// Ends the session when nothing used it for `max_secs` and no measurement is running, so no
+/// DirectX event stream is kept open while nobody needs frame counts.
+pub fn stop_if_idle(max_secs: u64) -> bool {
+    if RUNNING.load(Ordering::SeqCst) && !recording_now() && idle_secs() >= max_secs {
+        stop_session();
+        return true;
+    }
+    false
+}
 
 fn freq() -> i64 {
     *FREQ.get_or_init(native::qpc_frequency)
@@ -168,6 +196,7 @@ fn stop_session() {
 
 /// Starts listening (idempotent). Fails without administrator rights.
 pub fn start() -> Result<(), String> {
+    touch_use();
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
@@ -214,6 +243,7 @@ pub fn stop() {
 
 /// Processes presenting frames right now, with their FPS over the last second.
 pub fn live() -> Value {
+    touch_use();
     let now = native::qpc_now();
     let f = freq();
     let mut rates: Vec<(u32, f64)> = {
@@ -286,25 +316,35 @@ pub fn record(pid: u32, seconds: u64) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn stats_of_steady_60() {
-        let f = super::freq();
+        let f = freq();
         let stamps: Vec<i64> = (0..=600).map(|i| i * f / 60).collect();
-        let s = super::stats(&stamps);
+        let s = stats(&stamps);
         assert!((s["avg"].as_f64().unwrap() - 60.0).abs() < 0.2, "{s}");
         assert!((s["low1"].as_f64().unwrap() - 60.0).abs() < 0.5, "{s}");
     }
 
     #[test]
+    fn idle_tracking() {
+        touch_use();
+        assert!(idle_secs() < 2);
+        // Nothing is running in a unit test, so there is nothing to stop.
+        assert!(!stop_if_idle(0));
+    }
+
+    #[test]
     fn stutter_lowers_the_1_percent_low() {
-        let f = super::freq();
+        let f = freq();
         let mut t = 0;
         let mut stamps = vec![0];
         for i in 0..1000 {
             t += if i % 100 == 0 { f / 10 } else { f / 120 };
             stamps.push(t);
         }
-        let s = super::stats(&stamps);
+        let s = stats(&stamps);
         assert!(s["low1"].as_f64().unwrap() < 15.0, "{s}");
         assert!(s["avg"].as_f64().unwrap() > 90.0, "{s}");
     }
@@ -313,11 +353,11 @@ mod tests {
     #[test]
     #[ignore]
     fn live_counter() {
-        super::start().unwrap();
+        start().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(4));
-        let live = super::live();
+        let live = live();
         println!("{}", serde_json::to_string_pretty(&live).unwrap());
-        super::stop();
+        stop();
         assert!(live["running"] == true);
     }
 }

@@ -1,14 +1,14 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Sample data for previewing the UI in a normal browser (never used inside the app).
 const GB = 1024 ** 3
-let prefs = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: true, autoDetect: true, crosshair: true, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '0.5.0', admin: true, effects: true }
-const T = (id, group, risk, recommended, reboot, es, en, state = 'off') => ({ id, group, risk, recommended, reboot, es, en, state, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
+let prefs = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: true, autoDetect: true, gameDscp: false, crosshair: true, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '0.5.2', admin: true, effects: true }
+const T = (id, group, risk, recommended, reboot, es, en, state = 'off', detail = null, effects = []) => ({ id, group, risk, recommended, reboot, es, en, state, detail, effects, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
 const tweaks = [
-  T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied'),
+  T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied', ['Qué cambia: activa un plan de energía de alto rendimiento. Ayuda a: cualquier PC; la CPU deja de bajar de frecuencia entre fotogramas. En contra: algo más de consumo y calor.', 'What it changes: switches to a high performance power plan. Helps: any PC; the CPU stops downclocking between frames. Cost: a little more power and heat.'], ['fps', 'smooth']),
   T('game-mode', 'system', 'safe', true, 'none', ['Modo Juego de Windows', 'Windows da prioridad al juego en primer plano.'], ['Windows Game Mode', 'Windows prioritizes the foreground game.'], 'native'),
-  T('game-dvr', 'system', 'safe', true, 'relogin', ['Apagar la grabación en segundo plano (Game DVR)', 'La Xbox Game Bar deja de grabar en segundo plano.'], ['Turn off background recording', 'Game Bar stops recording.']),
+  T('game-dvr', 'system', 'safe', true, 'relogin', ['Apagar la grabación en segundo plano (Game DVR)', 'La Xbox Game Bar deja de grabar en segundo plano.'], ['Turn off background recording', 'Game Bar stops recording.'], 'off', ['Qué cambia: apaga la grabación en segundo plano de la Xbox Game Bar. Ayuda a: quien no la usa. En contra: no habrá «grabar los últimos 30 s».', 'What it changes: turns off Game Bar background recording. Helps: anyone who does not use it. Cost: no "record the last 30 s".'], ['fps', 'smooth']),
   T('mouse-precision', 'input', 'safe', true, 'relogin', ['Ratón 1:1 (sin aceleración)', 'Apaga «Mejorar precisión del puntero».'], ['1:1 mouse', 'Turns off pointer acceleration.']),
-  T('hags', 'gpu', 'safe', true, 'restart', ['Programación de GPU acelerada por hardware', 'La tarjeta gráfica gestiona su propia memoria de vídeo.'], ['HAGS', 'The GPU manages its own memory.']),
+  T('hags', 'gpu', 'safe', false, 'restart', ['Programación de GPU acelerada por hardware', 'La tarjeta gráfica gestiona su propia memoria de vídeo.'], ['HAGS', 'The GPU manages its own memory.']),
   T('nagle', 'network', 'safe', true, 'restart', ['Paquetes sin espera (Nagle off)', 'Cada paquete pequeño sale al momento.'], ['Nagle off', 'Small packets leave immediately.']),
   T('sysmain', 'services', 'advanced', false, 'restart', ['SysMain (Superfetch) apagado', 'Evita que Windows precargue apps en RAM.'], ['SysMain off', 'Stops preloading apps.']),
   T('gpu-ulps', 'gpu', 'advanced', false, 'restart', ['AMD Radeon: sin ULPS', 'Solo se aplica si el driver AMD lo tiene.'], ['AMD: no ULPS', 'Only with AMD drivers.'], 'unsupported')
@@ -17,12 +17,26 @@ const groups = [{ id: 'power', es: 'Energía y CPU', en: 'Power and CPU' }, { id
 let t0 = 0
 const games = { games: [{ path: 'C:\\Games\\cs2.exe', name: 'Counter-Strike 2', added: '2026-12-10T10:00:00.000Z', optimized: true, launcher: 'steam', plays: 14, played: new Date(Date.now() - 3 * 3600e3).toISOString() }, { path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT', added: '2026-12-11T10:00:00.000Z', optimized: false, launcher: 'riot', plays: 0, played: null }], boost: { running: true, session: null, purges: 0, lastGame: 'cs2' } }
 
+const pcProfile = {
+  specs: { cpu: 'AMD Ryzen 7 7800X3D', cores: 16, ramGb: 32, gpus: ['NVIDIA GeForce RTX 4070'], laptop: false, ssd: true, hdd: false, wifiOnly: false, winBuild: 26100, hvci: true },
+  tier: 'high', profile: 'competitivo', gpuKind: 'nvidia', boostFreeMb: 512, fingerprint: 'mock', changed: false, first: true, analyzedAt: '2026-12-17T10:00:00.000Z',
+  reasons: [
+    { es: 'Tu PC es potente (16 hilos, 32 GB de RAM, gráfica dedicada): lo que más se gana es en latencia y en los mínimos de FPS, no en la media. Por eso el perfil se centra en input lag, prioridad y red.', en: 'Your PC is powerful (16 threads, 32 GB RAM, dedicated graphics): the gains are in latency and FPS lows, not the average. So the profile focuses on input lag, priority and network.', tweaks: ['mouse-precision'] },
+    { es: 'NVIDIA: en los juegos que lo tengan activa NVIDIA Reflex (en «Activado + Boost») y mantén el driver Game Ready al día.', en: 'NVIDIA: in games that have it, turn NVIDIA Reflex on ("On + Boost") and keep the Game Ready driver up to date.', tweaks: [] }
+  ]
+}
+const profiles = [
+  { id: 'competitivo', kind: 'general', name: 'Competitivo / Competitive', es: 'Para shooters y juegos online: latencia baja y mínimos de FPS estables.', en: 'For shooters and online games: low latency and steady FPS lows.', tweaks: ['power-plan', 'game-dvr', 'mouse-precision', 'nagle'], optional: ['hags'], effects: ['fps', 'smooth', 'latency', 'ping'], advice: [], games: [], antiCheat: false, applied: false, appliedIds: null, suggested: true },
+  { id: 'seguro', kind: 'general', name: 'Seguro / Safe', es: 'Lo imprescindible, sin riesgo.', en: 'The essentials, no risk.', tweaks: ['power-plan', 'game-dvr'], optional: [], effects: ['fps', 'smooth'], advice: [], games: [], antiCheat: false, applied: false, appliedIds: null, suggested: false },
+  { id: 'valorant', kind: 'game', name: 'VALORANT', es: 'VALORANT depende sobre todo de la CPU. Perfil de latencia; sin cambios de registro sobre su ejecutable por Vanguard.', en: 'VALORANT is mostly CPU-bound. A latency profile; no registry changes on its executable because of Vanguard.', tweaks: ['power-plan', 'game-dvr', 'mouse-precision'], optional: ['hags'], effects: ['fps', 'latency'], advice: [{ es: 'Limita los FPS en vez de dejarlos sin límite si tienes tirones; V-Sync desactivado.', en: 'Cap FPS instead of leaving them unlimited if you get stutter; V-Sync off.', source: 'https://support.riotgames.com/riot/performance/optimize-graphics-settings-for-better-fps-windows-and-mac' }], games: [{ path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT' }], antiCheat: true, applied: false, appliedIds: null, suggested: false }
+]
+
 const data = {
   preferences: () => prefs,
   save_preferences: ({ settings }) => (prefs = { ...prefs, ...settings }),
   snapshot: () => { t0 += 1; return { cpu: 18 + 14 * Math.abs(Math.sin(t0 / 4)), gpu: 35 + 20 * Math.abs(Math.cos(t0 / 5)), ram: 54 + 3 * Math.sin(t0 / 7), ramTotal: 32 * GB, ramUsed: 17.4 * GB, cpuTemperature: null, gpuTemperature: 61, gpuModel: 'NVIDIA GeForce RTX 4070', uptime: 13820 } },
   hardware: () => ({ cpuModel: 'AMD Ryzen 7 7800X3D 8-Core Processor', ramBytes: 32 * GB, cores: 16, gpus: [{ Name: 'NVIDIA GeForce RTX 4070', DriverVersion: '32.0.15.6614' }], system: [{ Caption: 'Microsoft Windows 11 Pro', Version: '10.0.26100', BuildNumber: '26100' }], volumes: [{ DeviceID: 'C:', Size: 1000 * GB, FreeSpace: 412 * GB }], boards: [{ Manufacturer: 'ASUSTeK', Product: 'ROG STRIX B650E-F' }], bios: [{ Manufacturer: 'AMI', SMBIOSBIOSVersion: '3040' }], memory: [{ Manufacturer: 'G.Skill', Capacity: 16 * GB, ConfiguredClockSpeed: 6000 }, { Manufacturer: 'G.Skill', Capacity: 16 * GB, ConfiguredClockSpeed: 6000 }], disks: [{ FriendlyName: 'Samsung SSD 990 PRO 1TB', MediaType: 'SSD', Size: 1000 * GB, HealthStatus: 'Healthy' }], adapters: [{ Name: 'Ethernet', InterfaceDescription: 'Realtek Gaming 2.5GbE', Status: 'Up', LinkSpeed: '2.5 Gbps' }] }),
-  tweaks: () => ({ tweaks, groups, changes: [{ id: 'power-plan', applied_at: '2026-12-12T15:00:00.000Z', reboot: 'none', count: 1 }, { id: 'game:C:\\Games\\cs2.exe', applied_at: '2026-12-12T15:10:00.000Z', reboot: 'none', count: 14 }] }),
+  tweaks: () => ({ laptop: false, tweaks, groups, changes: [{ id: 'power-plan', applied_at: '2026-12-12T15:00:00.000Z', reboot: 'none', count: 1 }, { id: 'game:C:\\Games\\cs2.exe', applied_at: '2026-12-12T15:10:00.000Z', reboot: 'none', count: 14 }] }),
   apply_tweaks: ({ ids }) => ({ applied: ids, failed: [], reboot: 'restart', restorePoint: 'created' }),
   restore_tweak: () => true,
   restore_all: () => ({ failed: [] }),
@@ -51,7 +65,16 @@ const data = {
   fps_clear: () => [],
   purge_standby: () => ({ status: 0, freed: 6.1 * GB }),
   games_list: () => games,
-  add_game: () => games,
+  add_game: () => ({ ...games, result: { status: 'added', name: 'Fortnite', path: 'C:\\Games\\Fortnite.exe' } }),
+  add_game_folder: () => ({ ...games, result: { status: 'duplicate', name: 'cs2', path: 'C:\\Games\\cs2.exe' } }),
+  add_game_paths: ({ paths }) => ({ ...games, addedCount: paths.length, result: { status: 'added', name: 'Juego', path: paths[0] } }),
+  running_apps: () => [{ pid: 4412, name: 'cs2', title: 'Counter-Strike 2', path: 'C:\\Games\\cs2.exe', listed: true }, { pid: 6020, name: 'FortniteClient-Win64-Shipping', title: 'Fortnite', path: 'C:\\Games\\Fortnite\\FortniteClient-Win64-Shipping.exe', listed: false }],
+  relaunch_admin: () => null, quit_app: () => null, shutdown_app: () => null, open_source: () => null,
+  analyze_pc: () => pcProfile,
+  pc_profile: () => pcProfile,
+  profiles_list: () => profiles,
+  apply_profile: ({ id }) => { profiles.find((p) => p.id === id).applied = true; return { applied: ['game-dvr', 'mouse-precision'], failed: [], reboot: 'relogin' } },
+  restore_profile: ({ id }) => { profiles.find((p) => p.id === id).applied = false; return { failed: [] } },
   detect_games: () => ({ ...games, found: 2, added: 0 }),
   optimize_game: () => games,
   optimize_all_games: () => ({ ...games, failed: [] }),

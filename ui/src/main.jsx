@@ -8,6 +8,7 @@ import { AppContext, Icon, Spinner, ToastHost, errorText, useToast } from './ui.
 import Overview from './pages/Overview.jsx'
 import Optimize from './pages/Optimize.jsx'
 import Gaming from './pages/Gaming.jsx'
+import Profiles from './pages/Profiles.jsx'
 import Fps from './pages/Fps.jsx'
 import Crosshair from './pages/Crosshair.jsx'
 import Network from './pages/Network.jsx'
@@ -23,6 +24,7 @@ import Welcome from './Welcome.jsx'
 const PAGES = [
   ['overview', 'Resumen', 'Overview', Overview],
   ['optimize', 'Optimizar', 'Optimize', Optimize],
+  ['profiles', 'Perfiles', 'Profiles', Profiles],
   ['gaming', 'Juegos', 'Games', Gaming],
   ['fps', 'FPS', 'FPS', Fps],
   ['crosshair', 'Mira', 'Crosshair', Crosshair],
@@ -37,7 +39,7 @@ const PAGES = [
 const SETTINGS = ['settings', 'Ajustes', 'Settings', Settings]
 const ALL = [...PAGES, SETTINGS]
 
-const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: true, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
+const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, gameDscp: false, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
 
 /** Sections down the left side with a silver pill that slides to the active one; Settings sits at the bottom. */
 function Tabs({ page, setPage, t, openLink }) {
@@ -71,6 +73,40 @@ function Tabs({ page, setPage, t, openLink }) {
   )
 }
 
+/** Power menu in the title bar: close completely, or turn everything off (optionally undoing all changes) and exit. */
+function PowerMenu({ t }) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
+    window.addEventListener('mousedown', away)
+    return () => window.removeEventListener('mousedown', away)
+  }, [open])
+  const run = async (command, args) => {
+    setOpen(false)
+    try { await call(command, args) } catch (e) { toast(errorText(e, t), 'bad') }
+  }
+  const items = [
+    [t('Salir por completo', 'Exit completely'), t('Cierra Bear Performance y todo lo que hace en segundo plano.', 'Closes Bear Performance and everything it does in the background.'), () => run('quit_app')],
+    [t('Apagar y salir', 'Turn off and exit'), t('Apaga Game Boost, la mira y el inicio con Windows. Tus optimizaciones se quedan.', 'Turns off Game Boost, the crosshair and start with Windows. Your optimizations stay.'), () => run('shutdown_app', { restore: false })],
+    [t('Apagar, deshacer todo y salir', 'Turn off, undo everything and exit'), t('Además devuelve Windows a como estaba antes de Bear Performance.', 'Also puts Windows back as it was before Bear Performance.'), () => run('shutdown_app', { restore: true })]
+  ]
+  return (
+    <div className="power" ref={box}>
+      <button aria-label={t('Apagar o salir', 'Turn off or exit')} aria-expanded={open} title={t('Apagar o salir', 'Turn off or exit')} onClick={() => setOpen((v) => !v)}><Icon name="power" /></button>
+      {open && (
+        <div className="power-menu" role="menu">
+          {items.map(([title, text, onClick]) => (
+            <button key={title} role="menuitem" onClick={onClick}><strong>{title}</strong><span>{text}</span></button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function UpdateBanner({ t }) {
   const toast = useToast()
   const [ready, setReady] = useState(null)
@@ -99,6 +135,7 @@ function App() {
   const [prefs, setPrefs] = useState(DEFAULTS)
   const [samples, setSamples] = useState([])
   const t = useCallback((es, en) => (prefs.language === 'en' ? en : es), [prefs.language])
+  const toast = useToast()
 
   const [welcome, setWelcome] = useState(false)
   useEffect(() => { call('preferences').then((p) => { setPrefs(p); if (!p.onboarded) setWelcome(true) }).catch(() => undefined) }, [])
@@ -147,6 +184,7 @@ function App() {
           </div>
           <div className="grow" data-tauri-drag-region />
           <div className="controls">
+            <PowerMenu t={t} />
             <button aria-label={t('Minimizar', 'Minimize')} onClick={() => windowAction('minimize')}><Icon name="min" /></button>
             <button aria-label={t('Maximizar', 'Maximize')} onClick={() => windowAction('maximize')}><Icon name="max" /></button>
             <button className="close" aria-label={t('Cerrar', 'Close')} onClick={() => windowAction('close')}><Icon name="close" /></button>
@@ -155,9 +193,10 @@ function App() {
         <Tabs page={page} setPage={setPage} t={t} openLink={openLink} />
         <main className="content">
           {prefs.admin === false && (
-            <div className="notice warn" style={{ maxWidth: 1080, margin: '0 auto 16px' }}>
-              {t('Bear Performance no se está ejecutando como administrador: las optimizaciones y el medidor de FPS fallarán. Ciérralo y ábrelo con «Ejecutar como administrador».',
-                'Bear Performance is not running as administrator: optimizations and the FPS meter will fail. Reopen it with "Run as administrator".')}
+            <div className="notice warn banner-admin">
+              <span className="grow">{t('Modo limitado: Bear Performance no tiene permisos de administrador. Puedes mirar tu PC, pero optimizar, medir FPS y vaciar la memoria los necesitan.',
+                'Limited mode: Bear Performance has no administrator rights. You can look at your PC, but optimizing, measuring FPS and purging memory need them.')}</span>
+              <button className="btn primary" onClick={() => call('relaunch_admin').catch((e) => toast(errorText(e, t), 'bad'))}>{t('Reiniciar como administrador', 'Restart as administrator')}</button>
             </div>
           )}
           <UpdateBanner t={t} />

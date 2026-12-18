@@ -11,7 +11,7 @@ pub type Db = Arc<Mutex<Connection>>;
 
 pub const BOOLEAN_SETTINGS: &[&str] = &[
     "motion", "tray", "notifications", "startup", "boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "autoClean", "restorePoint",
-    "transparency", "autoUpdate", "boostServices", "onboarded", "autoDetect", "crosshair", "crosshairOutline", "crosshairFullscreenOnly",
+    "transparency", "autoUpdate", "boostServices", "onboarded", "autoDetect", "gameDscp", "crosshair", "crosshairOutline", "crosshairFullscreenOnly",
 ];
 
 /// Whole-number settings and the range each one accepts.
@@ -22,11 +22,11 @@ const NUMBER_SETTINGS: &[(&str, i64, i64)] = &[
 
 pub fn defaults() -> Value {
     json!({
-        "language": "es", "interval": 1500, "motion": true, "tray": true, "notifications": true,
+        "language": "es", "interval": 1500, "motion": true, "tray": false, "notifications": true,
         "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
         "autoClean": false, "restorePoint": true,
         "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false,
-        "autoDetect": true,
+        "autoDetect": true, "gameDscp": false,
         "crosshair": false, "crosshairStyle": "cross-gap", "crosshairColor": "#00ff66", "crosshairSize": 28, "crosshairThickness": 2,
         "crosshairGap": 4, "crosshairOpacity": 100, "crosshairOutline": true, "crosshairFullscreenOnly": false, "crosshairX": 0, "crosshairY": 0
     })
@@ -222,6 +222,12 @@ mod tests {
 
     /// Saved preferences never hold "startup" (it comes from the scheduled task), so a save built from
     /// them alone is refused: the cause of "invalid preferences" on Play in 0.5.0.
+    /// Closing the window ends the app unless the user asks for the tray (it was "always on" before 0.5.2).
+    #[test]
+    fn tray_defaults_off() {
+        assert_eq!(defaults()["tray"], false);
+    }
+
     #[test]
     fn startup_is_needed_to_save() {
         let db: Db = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
