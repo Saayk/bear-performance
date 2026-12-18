@@ -62,8 +62,21 @@ export function errorText(error, t) {
     'update-bad-asset': t('La versión publicada no tiene un instalador válido.', 'The published release has no valid installer.')
   }
   if (known[code]) return known[code]
-  if (/access|denied|acceso|reg-write|5\)/i.test(code)) return t('Acceso denegado: abre Bear Performance como administrador.', 'Access denied: run Bear Performance as administrator.')
+  if (/access|denied|acceso|reg-write|reg-open|sc-config|5\)/i.test(code)) {
+    // Only ask for administrator when the app really is not one: otherwise the cause is Windows
+    // protecting that setting, and telling an administrator to "run as administrator" is wrong.
+    if (globalThis.__bearAdmin === false) return t('Acceso denegado: abre Bear Performance como administrador.', 'Access denied: run Bear Performance as administrator.')
+    return t('Windows protege este ajuste y no dejó cambiarlo (aunque seas administrador). Puede ser tu antivirus o una política de tu PC. El resto de optimizaciones no se ven afectadas.', 'Windows protects this setting and would not let it change (even as administrator). It may be your antivirus or a policy on your PC. The other optimizations are not affected.')
+  }
   return code || t('Algo salió mal.', 'Something went wrong.')
+}
+
+/** One failed optimization in words: "Name: reason". */
+export function failureText(entry, tweaks, lang, t) {
+  const row = (tweaks ?? []).find((x) => x.id === entry?.id)
+  const name = row ? pick(lang, [row.es?.[0], row.en?.[0]]) : ''
+  const reason = errorText(entry?.error, t)
+  return name ? `${name}: ${reason}` : reason
 }
 
 const PATHS = {

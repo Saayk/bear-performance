@@ -145,6 +145,8 @@ function App() {
     root.classList.toggle('no-motion', !prefs.motion)
     root.classList.toggle('glass', !!(prefs.effects && prefs.transparency))
   }, [prefs.language, prefs.motion, prefs.effects, prefs.transparency])
+  // errorText() reads this: it only tells people to "run as administrator" when they are not.
+  useEffect(() => { globalThis.__bearAdmin = prefs.admin }, [prefs.admin])
 
   // Live counters for the overview (read straight from Windows by the backend).
   useEffect(() => {

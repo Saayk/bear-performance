@@ -14,6 +14,11 @@ anuncios y sin telemetría.
 cleanup, standby memory and a Game Boost that gets the PC ready when a game opens. No accounts, no
 ads and no telemetry.
 
+## 0.5.3
+
+- **Arreglo «Acceso denegado» aunque seas administrador / "Access denied" fix**: algunas claves del sistema (el indexador de búsqueda, servicios de Xbox…) rechazaban la escritura directa en el registro. Ahora Bear Performance pide solo el permiso mínimo y, para servicios, usa el Administrador de servicios de Windows. Si Windows aun así protege un ajuste, el aviso dice cuál y por qué, y ya no te manda a «abrir como administrador» si lo eres.
+  Some system keys (search indexer, Xbox services…) refused direct registry writes. Bear Performance now asks for the minimum access and changes services through the Windows Service Control Manager. If Windows still protects a setting, the message names it and why, and no longer tells an administrator to "run as administrator".
+
 ## Novedades 0.5.2 / What's new
 
 - **Perfiles / Profiles**: cuatro perfiles generales (Seguro, Competitivo, Máximo, Portátil) y uno por juego (Fortnite, VALORANT, CS2, Apex, Call of Duty/Warzone, League of Legends, Minecraft, GTA V, Rainbow Six Siege, Overwatch 2, Rust y Roblox). Cada uno explica, optimización por optimización, qué hace en tu PC; los consejos de dentro del juego citan la guía de la que salen. Todo se deshace con un clic.

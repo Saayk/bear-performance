@@ -2,7 +2,7 @@
 // Optimization profiles: general ones and one per game, each explaining everything it does.
 import { useMemo, useState } from 'react'
 import { call } from '../api.js'
-import { Effects, Icon, PageHead, Spinner, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
+import { Effects, Icon, PageHead, Spinner, errorText, failureText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
 export default function Profiles() {
   const t = useT()
@@ -26,7 +26,7 @@ export default function Profiles() {
       if (report === false) return
       const note = report.reboot === 'restart' ? t(' Reinicia el PC para que todo tenga efecto.', ' Restart the PC for everything to take effect.') : report.reboot === 'relogin' ? t(' Cierra sesión y vuelve a entrar para terminar.', ' Sign out and back in to finish.') : ''
       toast(t(`Perfil «${p.name}» aplicado: ${report.applied.length} optimizaciones nuevas.`, `Profile "${p.name}" applied: ${report.applied.length} new optimizations.`) + (report.failed.length ? t(` ${report.failed.length} no se pudieron aplicar.`, ` ${report.failed.length} could not be applied.`) : '') + note, report.failed.length ? 'bad' : 'ok')
-      if (report.failed.length) toast(errorText(report.failed[0].error, t), 'bad')
+      report.failed.forEach((f) => toast(failureText(f, tweaks.data?.tweaks, prefs.language, t), 'bad'))
       await Promise.all([list.reload(), tweaks.reload()])
     } catch (e) {
       toast(errorText(e, t), 'bad')
@@ -40,7 +40,7 @@ export default function Profiles() {
     try {
       const report = await call('restore_profile', { id: p.id })
       if (report === false) return
-      toast(report.failed.length ? errorText(report.failed[0].error, t) : t(`Perfil «${p.name}» deshecho.`, `Profile "${p.name}" undone.`), report.failed.length ? 'bad' : 'ok')
+      toast(report.failed.length ? failureText(report.failed[0], tweaks.data?.tweaks, prefs.language, t) : t(`Perfil «${p.name}» deshecho.`, `Profile "${p.name}" undone.`), report.failed.length ? 'bad' : 'ok')
       await Promise.all([list.reload(), tweaks.reload()])
     } catch (e) {
       toast(errorText(e, t), 'bad')

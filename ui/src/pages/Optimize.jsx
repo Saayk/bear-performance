@@ -1,7 +1,7 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useMemo, useState } from 'react'
 import { call } from '../api.js'
-import { Effects, Icon, PageHead, Spinner, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
+import { Effects, Icon, PageHead, Spinner, errorText, failureText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
 const REBOOT = { none: null, relogin: ['Al cerrar sesión', 'After sign-out'], restart: ['Tras reiniciar', 'After restart'] }
 
@@ -36,7 +36,7 @@ export default function Optimize() {
       const failed = report.failed.length
       const reboot = report.reboot === 'restart' ? t(' Reinicia el PC para que todo tenga efecto.', ' Restart the PC for everything to take effect.') : report.reboot === 'relogin' ? t(' Cierra sesión y vuelve a entrar para terminar.', ' Sign out and back in to finish.') : ''
       toast(t(`${ok} optimizaciones aplicadas.`, `${ok} optimizations applied.`) + (failed ? t(` ${failed} no se pudieron aplicar.`, ` ${failed} could not be applied.`) : '') + reboot, failed ? 'bad' : 'ok')
-      if (failed) toast(errorText(report.failed[0].error, t), 'bad')
+      report.failed.forEach((f) => toast(failureText(f, data?.tweaks, prefs.language, t), 'bad'))
       setSelected(new Set())
       await reload()
     } catch (e) {

@@ -271,8 +271,30 @@ pub mod reg {
     pub fn set(key: &str, name: &str, kind: &str, value: &Value) -> Res<()> {
         let (root, path) = split_key(key)?;
         let raw = encode(kind, value)?;
-        let (k, _) = root.create_subkey(path).map_err(|e| format!("reg-open: {e}"))?;
-        k.set_raw_value(name, &raw).map_err(|e| format!("reg-write: {e}"))
+        match write_value(&root, path, name, &raw) {
+            Ok(()) => Ok(()),
+            // Some system keys (a service's own key, for one) refuse direct writes even to an
+            // administrator; the Service Control Manager is the supported way to change those.
+            Err(registry_error) => match (service::name_of(key, name), number_of(value)) {
+                (Some(svc), Some(start)) if start >= 0.0 => service::set_start(&svc, start as u64).map_err(|e| format!("{registry_error}; {e}")),
+                _ => Err(registry_error),
+            },
+        }
+    }
+
+    /// Opens the key asking only for the right to set a value (a full-access open is refused on keys
+    /// whose permissions Windows trimmed, even to administrators), creating it when it does not exist.
+    #[cfg(test)]
+    pub(super) fn write_value_for_test(root: &RegKey, path: &str, name: &str, raw: &RegValue) -> Res<()> {
+        write_value(root, path, name, raw)
+    }
+
+    fn write_value(root: &RegKey, path: &str, name: &str, raw: &RegValue) -> Res<()> {
+        let k = match root.open_subkey_with_flags(path, KEY_SET_VALUE) {
+            Ok(k) => k,
+            Err(_) => root.create_subkey_with_flags(path, KEY_SET_VALUE).map(|(k, _)| k).map_err(|e| format!("reg-open: {e}"))?,
+        };
+        k.set_raw_value(name, raw).map_err(|e| format!("reg-write: {e}"))
     }
 
     pub fn remove(key: &str, name: &str) -> Res<()> {
@@ -293,8 +315,11 @@ pub mod reg {
         }
         drop(k);
         let (parent, child) = path.rsplit_once('\\').unwrap_or(("", path));
-        let parent_key = if parent.is_empty() { root } else { root.open_subkey_with_flags(parent, KEY_ALL_ACCESS).map_err(|e| e.to_string())? };
-        let _ = parent_key.delete_subkey(child);
+        // Removing a leftover empty key is tidiness only: never fail an undo because of it.
+        let parent_key = if parent.is_empty() { Some(root) } else { root.open_subkey_with_flags(parent, KEY_ALL_ACCESS).ok() };
+        if let Some(parent_key) = parent_key {
+            let _ = parent_key.delete_subkey(child);
+        }
         Ok(())
     }
 
@@ -319,6 +344,47 @@ pub const PLAN_HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 pub const PLAN_ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
 /// The first GUID in a line of text, lowercased.
+/// Windows services through the Service Control Manager (sc.exe), for start types the registry
+/// refuses to change directly.
+pub mod service {
+    use super::*;
+
+    const PREFIX: &str = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\";
+
+    /// The service whose start type a registry write targets: `HKLM\...\Services\<name>` + `Start`.
+    pub fn name_of(key: &str, value_name: &str) -> Option<String> {
+        if !value_name.eq_ignore_ascii_case("Start") || key.len() <= PREFIX.len() || !key[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) {
+            return None;
+        }
+        let name = &key[PREFIX.len()..];
+        name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')).then(|| name.to_string())
+    }
+
+    /// The `sc config start=` word for a registry Start value (2 is "delayed-auto" when the service is set so).
+    pub fn start_word(value: u64, delayed: bool) -> Option<&'static str> {
+        match value {
+            0 => Some("boot"),
+            1 => Some("system"),
+            2 => Some(if delayed { "delayed-auto" } else { "auto" }),
+            3 => Some("demand"),
+            4 => Some("disabled"),
+            _ => None,
+        }
+    }
+
+    pub fn set_start(name: &str, value: u64) -> Res<()> {
+        let delayed = reg::get(&format!("{PREFIX}{name}"), "DelayedAutoStart").ok().and_then(|v| number_of(&v["value"])) == Some(1.0);
+        let word = start_word(value, delayed).ok_or("sc-config: unsupported start type")?;
+        let out = exec(&system32().join("sc.exe"), &["config", name, "start=", word], Duration::from_secs(15));
+        if out.code == 0 {
+            Ok(())
+        } else {
+            let detail = out.stdout.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+            Err(format!("sc-config {name}: exit {} {detail}", out.code))
+        }
+    }
+}
+
 pub fn find_guid(text: &str) -> Option<String> {
     let b = text.as_bytes();
     let shape = [8, 4, 4, 4, 12];
@@ -429,6 +495,59 @@ mod tests {
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
+    }
+
+    #[test]
+    fn service_start_keys_are_recognised() {
+        let key = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSearch";
+        assert_eq!(service::name_of(key, "Start").as_deref(), Some("WSearch"));
+        assert_eq!(service::name_of(key, "DelayedAutoStart"), None);
+        assert_eq!(service::name_of("HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\QoS", "Start"), None);
+        assert_eq!(service::name_of("HKCU\\Software\\X", "Start"), None);
+        assert_eq!(service::name_of("HKLM\\SYSTEM\\CurrentControlSet\\Services\\", "Start"), None);
+    }
+
+    fn write_direct(key: &str, name: &str, value: u32) -> Res<()> {
+        let (root, path) = split_key(key)?;
+        let raw = encode("dword", &json!(value))?;
+        reg::write_value_for_test(&root, path, name, &raw)
+    }
+
+    /// Needs an elevated shell: `cargo test --lib -- --ignored sys_service`.
+    #[test]
+    #[ignore]
+    fn sys_service_start_changes_through_the_service_manager() {
+        let sc = system32().join("sc.exe");
+        let name = "BearPerfTestSvc";
+        let _ = exec(&sc, &["delete", name], Duration::from_secs(10));
+        let made = exec(&sc, &["create", name, "binPath=", "C:\\Windows\\System32\\notepad.exe", "start=", "demand"], Duration::from_secs(10));
+        assert_eq!(made.code, 0, "sc create failed: {}", made.stdout);
+        let key = format!("HKLM\\SYSTEM\\CurrentControlSet\\Services\\{name}");
+        let result = (|| -> Res<()> {
+            service::set_start(name, 4)?;
+            assert_eq!(reg::get(&key, "Start")?["value"], json!(4));
+            // The same write through the registry layer (what the engine does) also works and undoes.
+            reg::set(&key, "Start", "dword", &json!(3))?;
+            assert_eq!(reg::get(&key, "Start")?["value"], json!(3));
+            // The reported failure: the key refuses writes even to administrators.
+            ps(&format!("$k='HKLM:\\SYSTEM\\CurrentControlSet\\Services\\{name}'; $a=Get-Acl $k; $r=New-Object Security.AccessControl.RegistryAccessRule((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')),'SetValue','Deny'); $a.AddAccessRule($r); Set-Acl $k $a; ConvertTo-Json $true"), 30)?;
+            assert!(write_direct(&key, "Start", 4).is_err(), "the registry should refuse this write");
+            reg::set(&key, "Start", "dword", &json!(4))?;
+            let mode = ps(&format!("(Get-CimInstance Win32_Service -Filter \"Name='{name}'\").StartMode | ConvertTo-Json"), 30)?;
+            assert_eq!(mode, json!("Disabled"), "the service manager should now have it disabled");
+            Ok(())
+        })();
+        let _ = exec(&sc, &["delete", name], Duration::from_secs(10));
+        result.unwrap();
+    }
+
+    #[test]
+    fn service_start_words() {
+        assert_eq!(service::start_word(4, false), Some("disabled"));
+        assert_eq!(service::start_word(3, false), Some("demand"));
+        assert_eq!(service::start_word(2, false), Some("auto"));
+        assert_eq!(service::start_word(2, true), Some("delayed-auto"));
+        assert_eq!(service::start_word(9, false), None);
     }
 
     #[test]
