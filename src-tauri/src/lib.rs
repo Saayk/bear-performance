@@ -158,12 +158,12 @@ impl App {
     }
 
     /// Starts the silent installer helper and closes the app (once).
-    fn install_pending(&self) -> bool {
-        let Some((_, path)) = self.update.lock().unwrap().clone() else { return false };
+    fn install_pending(&self, relaunch: bool) -> bool {
+        let Some((version, path)) = self.update.lock().unwrap().clone() else { return false };
         if self.updating.swap(true, Ordering::SeqCst) {
             return true;
         }
-        if updates::apply(&path).is_err() {
+        if updates::apply(&path, &version, relaunch).is_err() {
             self.updating.store(false, Ordering::SeqCst);
             return false;
         }
@@ -578,7 +578,7 @@ async fn install_update(app: S<'_>) -> Res<()> {
             let ready = updates::download(env!("CARGO_PKG_VERSION"))?;
             *a.update.lock().unwrap() = Some(ready);
         }
-        if a.install_pending() {
+        if a.install_pending(true) {
             Ok(())
         } else {
             Err("update-run".into())
@@ -1081,7 +1081,7 @@ fn update_loop(a: App) {
                 let hidden = a.handle.get_webview_window("main").is_none_or(|w| !w.is_visible().unwrap_or(false));
                 let playing = a.boost.view()["session"].is_object();
                 if hidden && !playing && a.update.lock().unwrap().is_some() {
-                    a.install_pending();
+                    a.install_pending(true);
                 }
             }
             std::thread::sleep(Duration::from_secs(600));
@@ -1262,8 +1262,8 @@ pub fn run() {
                     fps::stop();
                     // A downloaded update goes in when the user quits.
                     if app.prefs()["autoUpdate"] == true && !app.updating.load(Ordering::SeqCst) {
-                        if let Some((_, path)) = app.update.lock().unwrap().clone() {
-                            let _ = updates::apply(&path);
+                        if let Some((version, path)) = app.update.lock().unwrap().clone() {
+                            let _ = updates::apply(&path, &version, false);
                         }
                     }
                 }

@@ -6,7 +6,7 @@ import { Icon, PageHead, Spinner, Switch, errorText, useApp, useT, useToast } fr
 function Updates() {
   const t = useT()
   const toast = useToast()
-  const { prefs, savePrefs } = useApp()
+  const { prefs, savePrefs, openLink } = useApp()
   const [info, setInfo] = useState()
   const [busy, setBusy] = useState('')
 
@@ -16,11 +16,16 @@ function Updates() {
       const r = await call('check_update')
       setInfo(r)
       if (!r.newer) toast(t('Ya tienes la última versión.', 'You already have the latest version.'), 'ok')
+      else if (r.manual) toast(t('Hay una versión nueva, pero hay que descargarla desde GitHub.', 'There is a new version, but it has to be downloaded from GitHub.'), 'info')
     } catch (e) { toast(errorText(e, t), 'bad') } finally { setBusy('') }
   }
   async function install() {
     setBusy('install')
-    try { await call('install_update') } catch (e) { toast(errorText(e, t), 'bad'); setBusy('') }
+    try { await call('install_update') } catch (e) {
+      toast(errorText(e, t), 'bad')
+      if (String(e?.message ?? e) === 'update-manual') openLink('releases')
+      setBusy('')
+    }
   }
 
   return (
@@ -37,7 +42,9 @@ function Updates() {
           <strong>{info?.newer ? t(`Versión ${info.latest} disponible`, `Version ${info.latest} available`) : t(`Versión ${prefs.version}`, `Version ${prefs.version}`)}</strong>
           <span>{t('Cada instalador se comprueba con la huella SHA-256 que publica GitHub antes de ejecutarse.', 'Every installer is checked against the SHA-256 digest GitHub publishes before it runs.')}</span>
         </div>
-        {info?.newer
+        {info?.newer && info.manual
+          ? <button className="btn primary" onClick={() => openLink('releases')}><Icon name="download" />{t('Descargar desde GitHub', 'Download from GitHub')}</button>
+          : info?.newer
           ? <button className="btn primary" disabled={!!busy} onClick={install}>{busy === 'install' ? <Spinner /> : <Icon name="download" />}{busy === 'install' ? t('Descargando…', 'Downloading…') : t('Actualizar ahora', 'Update now')}</button>
           : <button className="btn" disabled={!!busy} onClick={check}>{busy === 'check' ? <Spinner /> : <Icon name="refresh" />}{t('Buscar actualizaciones', 'Check for updates')}</button>}
       </div>
