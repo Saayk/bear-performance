@@ -1,24 +1,26 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useMemo, useState } from 'react'
 import { call } from '../api.js'
-import { Effects, Icon, PageHead, Spinner, errorText, failureText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
+import { Effects, Icon, PageHead, Spinner, Switch, applyReport, errorText, pick, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
 const REBOOT = { none: null, relogin: ['Al cerrar sesión', 'After sign-out'], restart: ['Tras reiniciar', 'After restart'] }
 
 export default function Optimize() {
   const t = useT()
   const toast = useToast()
-  const { prefs, navigate } = useApp()
+  const { prefs } = useApp()
   const { data, loading, reload } = useCommand('tweaks')
   const [details, setDetails] = useState(() => new Set())
   const flip = (id) => setDetails((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [selected, setSelected] = useState(() => new Set())
   const [busy, setBusy] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
 
   const tweaks = data?.tweaks ?? []
   const open = (x) => x.state === 'off'
   const recommended = useMemo(() => tweaks.filter((x) => open(x) && x.recommended).map((x) => x.id), [tweaks])
-  const extreme = useMemo(() => tweaks.filter(open).map((x) => x.id), [tweaks])
+  // Off by default: what is not recommended here. Anything already applied always shows, so it can be found.
+  const shown = tweaks.filter((x) => (advanced ? true : x.state !== 'unsupported' && (x.recommended || x.state === 'applied')))
 
   const toggle = (id) => setSelected((s) => {
     const next = new Set(s)
@@ -31,12 +33,7 @@ export default function Optimize() {
     setBusy(true)
     try {
       const report = await call('apply_tweaks', { ids })
-      if (report === false) return
-      const ok = report.applied.length
-      const failed = report.failed.length
-      const reboot = report.reboot === 'restart' ? t(' Reinicia el PC para que todo tenga efecto.', ' Restart the PC for everything to take effect.') : report.reboot === 'relogin' ? t(' Cierra sesión y vuelve a entrar para terminar.', ' Sign out and back in to finish.') : ''
-      toast(t(`${ok} optimizaciones aplicadas.`, `${ok} optimizations applied.`) + (failed ? t(` ${failed} no se pudieron aplicar.`, ` ${failed} could not be applied.`) : '') + reboot, failed ? 'bad' : 'ok')
-      report.failed.forEach((f) => toast(failureText(f, data?.tweaks, prefs.language, t), 'bad'))
+      if (!applyReport(report, data?.tweaks, prefs.language, t, toast)) return
       setSelected(new Set())
       await reload()
     } catch (e) {
@@ -48,34 +45,23 @@ export default function Optimize() {
 
   return (
     <div className="page">
-      <PageHead title={t('Optimizar', 'Optimize')} text={t('Cada cambio guarda el valor anterior y se comprueba después de aplicarlo. Todo se puede deshacer desde Restauración.', 'Every change saves the previous value and is checked after it is applied. Everything can be undone from Restore.')}>
-        <button className="btn ghost" onClick={reload} disabled={loading}><Icon name="refresh" />{t('Volver a comprobar', 'Check again')}</button>
+      <PageHead title={t('Ajustes uno a uno', 'Settings one by one')} text={t('Marca los que quieras. Cada uno guarda el valor anterior y se puede deshacer.', 'Tick the ones you want. Each keeps its previous value and can be undone.')}>
+        <button className="btn ghost" onClick={reload} disabled={loading}><Icon name="refresh" />{t('Comprobar', 'Check')}</button>
+        <button className="btn primary" disabled={busy || loading || !recommended.length} onClick={() => apply(recommended)}>
+          {busy ? <Spinner /> : <Icon name={recommended.length ? 'bolt' : 'check'} />}{recommended.length ? t(`Aplicar recomendados (${recommended.length})`, `Apply recommended (${recommended.length})`) : t('Recomendados aplicados', 'Recommended applied')}
+        </button>
       </PageHead>
 
-      {data?.laptop && <div className="notice">{t('Detectamos un portátil: usamos el plan «Alto rendimiento», los ajustes de núcleos, USB y PCIe solo con el cargador puesto, y no recomendamos el estrangulamiento de energía. Para jugar, enchúfalo.', 'We detected a laptop: we use the "High performance" plan, core, USB and PCIe settings only when plugged in, and we do not recommend the power throttling tweak. To play, plug it in.')}</div>}
-      <div className="notice info-line"><Icon name="profiles" />{t('¿Prefieres algo hecho a medida? Los perfiles agrupan optimizaciones para tu PC o para juegos como Fortnite, VALORANT o CS2.', 'Prefer something tailored? Profiles bundle optimizations for your PC or for games like Fortnite, VALORANT or CS2.')}<button className="link" onClick={() => navigate('profiles')}>{t('Ver perfiles', 'See profiles')}</button></div>
-
-      <div className="presets">
-        <div className="card preset">
-          <span className="tag">{t('Recomendado', 'Recommended')}</span>
-          <h3>{t('Optimización segura', 'Safe optimization')}</h3>
-          <p className="sub">{t('Todo lo seguro y probado. Ideal para cualquier PC.', 'Everything safe and proven. Right for any PC.')}</p>
-          <div><button className="btn primary" disabled={busy || loading || !recommended.length} onClick={() => apply(recommended)}>
-            {busy ? <Spinner /> : <Icon name="bolt" />}{recommended.length ? t(`Aplicar ${recommended.length}`, `Apply ${recommended.length}`) : t('Ya está todo aplicado', 'Everything is applied')}
-          </button></div>
-        </div>
-        <div className="card preset extreme">
-          <span className="tag">{t('Avanzado', 'Advanced')}</span>
-          <h3>{t('Perfil extremo', 'Extreme profile')}</h3>
-          <p className="sub">{t('Lo recomendado más los ajustes avanzados: servicios en manual, efectos visuales fuera y todos los núcleos despiertos.', 'Recommended plus the advanced settings: services on demand, visual effects off and every core awake.')}</p>
-          <div><button className="btn" disabled={busy || loading || !extreme.length} onClick={() => apply(extreme)}>{t(`Aplicar ${extreme.length}`, `Apply ${extreme.length}`)}</button></div>
-        </div>
-      </div>
+      {data?.laptop && <div className="notice">{t('Es un portátil: juega con el cargador puesto. Los ajustes de energía no afectan a la batería.', 'This is a laptop: play plugged in. Power settings do not affect the battery.')}</div>}
+      <label className="spread more-switch">
+        <span>{t('Mostrar también los avanzados: ayudan en unos PC y empeoran otros', 'Show the advanced ones too: they help some PCs and make others worse')}</span>
+        <Switch label={t('Mostrar avanzados', 'Show advanced')} checked={advanced} onChange={(v) => { setAdvanced(v); if (!v) setSelected(new Set()) }} />
+      </label>
 
       {loading && !data && <div className="card"><div className="skeleton" style={{ height: 220 }} /></div>}
 
       {(data?.groups ?? []).map((g) => {
-        const items = tweaks.filter((x) => x.group === g.id)
+        const items = shown.filter((x) => x.group === g.id)
         if (!items.length) return null
         return (
           <section key={g.id} className="grid" style={{ gap: 10 }}>

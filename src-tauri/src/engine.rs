@@ -7,7 +7,7 @@
 use crate::catalog::{self, Tweak};
 use crate::store::Db;
 use crate::native;
-use crate::sys::{self, number_of, power, reg, Res, PLAN_HIGH, PLAN_ULTIMATE};
+use crate::sys::{self, number_of, power, reg, Res, PLAN_BALANCED, PLAN_HIGH, PLAN_ULTIMATE};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -169,6 +169,14 @@ impl Engine {
                     let current = if now["exists"].as_bool() == Some(true) { text(&now["value"]) } else { String::new() };
                     out.push(reg_op(DX_KEY, DX_NAME, "sz", json!(merge_flag(&current, s(op, "flag"), s(op, "value")))));
                 }
+                // The game's own graphics entry, keeping any flag the user set there (Auto HDR…).
+                "gameGpu" => {
+                    let path = s(op, "path");
+                    let now = reg::get(DX_KEY, path).unwrap_or(json!({ "exists": false }));
+                    let current = if now["exists"].as_bool() == Some(true) { text(&now["value"]) } else { String::new() };
+                    let value = merge_flag(&merge_flag(&current, "GpuPreference", "2"), "SwapEffectUpgradeEnable", "1");
+                    out.push(reg_op(DX_KEY, path, "sz", json!(value)));
+                }
                 "nic" => {
                     for key in class_instances(NET_CLASS) {
                         let values = reg::values(&key);
@@ -261,14 +269,11 @@ impl Engine {
         }
     }
 
-    fn set_dns(index: u64, servers: &[String]) -> Res<()> {
-        let list = if servers.is_empty() {
-            "-ResetServerAddresses".to_string()
-        } else {
-            let clean: Vec<String> = servers.iter().map(|x| sys::quote(&x.chars().filter(|c| c.is_ascii_hexdigit() || *c == '.' || *c == ':').collect::<String>())).collect();
-            format!("-ServerAddresses {}", clean.join(","))
-        };
-        sys::ps(&format!("Set-DnsClientServerAddress -InterfaceIndex {index} {list}; Clear-DnsClientCache; ConvertTo-Json $true"), 60).map(|_| ())
+    /// Sets (or, with no servers, hands back to the router) the IPv4 DNS of one adapter. The adapter is
+    /// found by its GUID: its index changes when it is unplugged or the driver is reinstalled, and the
+    /// old index may belong to another adapter by then. IPv6 DNS is never touched.
+    fn set_dns(guid: &str, servers: &[String]) -> Res<()> {
+        sys::ps(&dns_script(guid, servers), 60).map(|_| ())
     }
 
     /// The best performance plan on this PC, created from the hidden built-in ones when missing.
@@ -323,7 +328,7 @@ impl Engine {
             }
             "dns" => {
                 let servers: Vec<String> = serde_json::from_value(op["servers"].clone()).unwrap_or_default();
-                Self::set_dns(op["index"].as_u64().unwrap_or(0), &servers)?;
+                Self::set_dns(s(op, "guid"), &servers)?;
                 Ok(json!({}))
             }
             _ => Err("unknown-op".into()),
@@ -338,6 +343,11 @@ impl Engine {
         }
         match s(op, "kind") {
             "reg" => {
+                let key = s(op, "key");
+                // The adapter or graphics card is gone: nothing to put back, and writing would leave a ghost key.
+                if [INTERFACES, NET_CLASS, DISPLAY_CLASS].iter().any(|k| key.starts_with(k)) && !reg::key_exists(key) {
+                    return Ok(());
+                }
                 if prior["exists"].as_bool() == Some(true) {
                     reg::set(s(op, "key"), s(op, "name"), s(prior, "type"), &prior["value"])?;
                 } else {
@@ -350,7 +360,8 @@ impl Engine {
             }
             "plan" => {
                 if power::active()? == s(result, "after") {
-                    power::activate(s(prior, "active"))?;
+                    // The previous plan may have been deleted meanwhile (manufacturer tools do): Balanced always exists.
+                    power::activate(s(prior, "active")).or_else(|_| power::activate(PLAN_BALANCED))?;
                 }
                 if let Some(created) = result["created"].as_str() {
                     if power::active()? != created {
@@ -370,7 +381,7 @@ impl Engine {
             }
             "dns" => {
                 let servers: Vec<String> = serde_json::from_value(prior["servers"].clone()).unwrap_or_default();
-                Self::set_dns(op["index"].as_u64().unwrap_or(0), &servers)?;
+                Self::set_dns(s(op, "guid"), &servers)?;
             }
             _ => {}
         }
@@ -448,12 +459,13 @@ impl Engine {
             handles.into_iter().map(|h| h.join().unwrap_or("off")).collect()
         });
         let laptop = native::has_battery();
+        let cpu = crate::monitor::cpu_model().unwrap_or_default();
         let rows: Vec<Value> = tweaks
             .iter()
             .zip(states)
             .map(|(t, state)| {
                 json!({
-                    "id": t.id, "group": t.group, "risk": t.risk, "recommended": t.recommended && !(laptop && catalog::LAPTOP_CAUTION.contains(&t.id)), "reboot": t.reboot,
+                    "id": t.id, "group": t.group, "risk": t.risk, "recommended": catalog::recommended_here(t, laptop, &cpu), "reboot": t.reboot,
                     "es": t.es, "en": t.en, "state": state,
                     "detail": crate::explain::of(t.id).map(|e| json!([e.es, e.en])),
                     "effects": crate::explain::of(t.id).map(|e| e.effects).unwrap_or(&[]),
@@ -463,7 +475,20 @@ impl Engine {
             .collect();
         let list: Vec<Value> = changes.iter().map(|c| json!({ "id": c.id, "applied_at": c.applied_at, "reboot": c.reboot, "count": c.ops.len() })).collect();
         let groups: Vec<Value> = catalog::GROUPS.iter().map(|(id, es, en)| json!({ "id": id, "es": es, "en": en })).collect();
-        json!({ "tweaks": rows, "changes": list, "groups": groups, "laptop": laptop })
+        json!({ "tweaks": rows, "changes": list, "groups": groups, "laptop": laptop, "review": self.to_review() })
+    }
+
+    /// Changes an older version made that this one no longer recommends (empty once reviewed).
+    pub fn to_review(&self) -> Vec<String> {
+        if self.recall("reviewed").is_some() {
+            return Vec::new();
+        }
+        let balanced = catalog::needs_balanced_plan(&crate::monitor::cpu_model().unwrap_or_default());
+        self.changes()
+            .into_iter()
+            .filter(|c| catalog::REVIEW.contains(&c.id.as_str()) || (balanced && c.id == "power-plan") || (c.id.starts_with("game:") && catalog::outdated_game_ops(&c.ops)))
+            .map(|c| c.id)
+            .collect()
     }
 
     pub fn apply(&self, ids: &[String]) -> Value {
@@ -501,10 +526,20 @@ impl Engine {
     }
 
     fn restore_row(&self, row: &Change) -> Res<()> {
+        // One value that cannot be restored must not block the others: keep only what is still pending.
+        let mut pending = Vec::new();
+        let mut first_error = None;
         for entry in row.ops.iter().rev() {
-            self.undo(entry)?;
+            if let Err(error) = self.undo(entry) {
+                pending.insert(0, entry.clone());
+                first_error.get_or_insert(error);
+            }
         }
         let c = self.db.lock().unwrap();
+        if let Some(error) = first_error {
+            let _ = c.execute("UPDATE tweak_changes SET ops = ?2 WHERE id = ?1", params![row.id, serde_json::to_string(&pending).unwrap()]);
+            return Err(error);
+        }
         c.execute("DELETE FROM tweak_changes WHERE id = ?1", params![row.id]).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -528,6 +563,22 @@ impl Engine {
     }
 }
 
+fn dns_script(guid: &str, servers: &[String]) -> String {
+    let guid: String = guid.chars().filter(|c| c.is_ascii_hexdigit() || *c == '-').collect();
+    let clean: Vec<String> = servers.iter().map(|x| sys::quote(&x.chars().filter(|c| c.is_ascii_hexdigit() || *c == '.' || *c == ':').collect::<String>())).collect();
+    let change = if clean.is_empty() {
+        "netsh interface ipv4 set dnsservers name=$($a.ifIndex) source=dhcp | Out-Null; if ($LASTEXITCODE) { throw 'netsh' }".to_string()
+    } else {
+        format!("Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses {}", clean.join(","))
+    };
+    format!(
+        "$a = Get-NetAdapter -IncludeHidden | Where-Object {{ ([string]$_.InterfaceGuid).Trim('{{}}') -eq '{guid}' }} | Select-Object -First 1; \
+         if ($a) {{ {change} }} else {{ $k = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{{{guid}}}'; if (Test-Path -LiteralPath $k) {{ Set-ItemProperty -LiteralPath $k -Name NameServer -Value '{joined}' }} }}; \
+         Clear-DnsClientCache; ConvertTo-Json $true",
+        joined = servers.iter().map(|x| x.chars().filter(|c| c.is_ascii_hexdigit() || *c == '.' || *c == ':').collect::<String>()).collect::<Vec<_>>().join(",")
+    )
+}
+
 fn looks_like_ipv4(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_digit() || c == '.')).any(|t| {
         let parts: Vec<&str> = t.split('.').collect();
@@ -543,6 +594,31 @@ mod tests {
     fn merge_flag_keeps_other_flags() {
         assert_eq!(merge_flag("VRROptimizeEnable=0;SwapEffectUpgradeEnable=0;", "SwapEffectUpgradeEnable", "1"), "VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;");
         assert_eq!(merge_flag("", "A", "1"), "A=1;");
+    }
+
+    #[test]
+    fn dns_goes_by_guid_and_undo_only_touches_ipv4() {
+        let set = dns_script("{AB-12}", &["1.1.1.1".into(), "1.0.0.1'; x".into()]);
+        assert!(set.contains("-eq 'AB-12'") && set.contains("-ServerAddresses '1.1.1.1','1.0.0.1'"), "{set}");
+        let undo = dns_script("{AB-12}", &[]);
+        assert!(undo.contains("ipv4 set dnsservers") && !undo.contains("ResetServerAddresses"), "{undo}");
+    }
+
+    fn memory_engine() -> Engine {
+        Engine::new(Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap())))
+    }
+
+    #[test]
+    fn a_failed_undo_keeps_only_what_is_pending() {
+        let engine = memory_engine();
+        let bad = json!({ "op": { "kind": "reg", "key": "BAD\\x", "name": "a" }, "prior": { "exists": true, "type": "dword", "value": 1 }, "result": {} });
+        let gone = json!({ "op": { "kind": "reg", "key": format!("{INTERFACES}\\{{no-such-adapter}}"), "name": "a" }, "prior": { "exists": true, "type": "dword", "value": 1 }, "result": {} });
+        engine.db.lock().unwrap().execute("INSERT INTO tweak_changes VALUES ('nagle', '', ?1, 'none')", params![json!([gone, bad]).to_string()]).unwrap();
+        assert_eq!(engine.to_review(), vec!["nagle"]);
+        assert!(engine.restore("nagle").is_err());
+        assert_eq!(engine.changes()[0].ops, vec![bad]);
+        engine.remember("reviewed", Some("1"));
+        assert!(engine.to_review().is_empty());
     }
 
     #[test]

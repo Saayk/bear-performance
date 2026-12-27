@@ -1,12 +1,13 @@
 //! Bear Performance — by Bear Client · developed by Saayk · MIT License
 //!
 //! Game Boost (port of boost.cjs). The Electron version ran a PowerShell watcher; here it is a native
-//! thread: every 3 s it looks for a known game. While one runs: game at High priority, known
-//! background apps at Below normal, the 0.5 ms timer, standby purges when free RAM runs low and the
-//! max performance power plan. Everything goes back when the game closes or the boost stops.
+//! thread: every 3 s it looks at the program in front. When it is a known game: game at Above normal
+//! priority (High starves audio, input and network threads on CPUs with few cores), known background
+//! apps at Below normal, the 0.5 ms timer and the max performance power plan. Everything goes back when
+//! the game closes or the boost stops.
 
 use crate::engine::Engine;
-use crate::native::{self, PRIORITY_BELOW_NORMAL, PRIORITY_HIGH, PRIORITY_NORMAL};
+use crate::native::{self, PRIORITY_BELOW_NORMAL, PRIORITY_ABOVE_NORMAL, PRIORITY_NORMAL};
 use crate::sys::power;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -53,14 +54,9 @@ fn sc(args: &[&str]) -> String {
     crate::sys::run(&crate::sys::system32().join("sc.exe"), args, Duration::from_secs(10)).unwrap_or_default()
 }
 
-/// Stops the running ones and returns them, so they can be started again afterwards.
-fn pause_services() -> Vec<String> {
-    pause_listed(PAUSABLE)
-}
-
-/// Stops each running service of the list (waiting up to 10 s for it) and returns the ones stopped.
-pub fn pause_listed(names: &[&str]) -> Vec<String> {
-    let stopped: Vec<String> = names
+/// Asks each running service of the list to stop and returns the ones that accepted, without waiting.
+fn pause_services(names: &[&str]) -> Vec<String> {
+    names
         .iter()
         .filter(|name| sc(&["query", name]).contains("RUNNING"))
         .filter(|name| {
@@ -68,7 +64,12 @@ pub fn pause_listed(names: &[&str]) -> Vec<String> {
             out.contains("STOP_PENDING") || out.contains("STOPPED")
         })
         .map(|n| n.to_string())
-        .collect();
+        .collect()
+}
+
+/// Same, but waits (up to 10 s) until they have really stopped.
+pub fn pause_listed(names: &[&str]) -> Vec<String> {
+    let stopped = pause_services(names);
     let until = Instant::now() + Duration::from_secs(10);
     while Instant::now() < until && stopped.iter().any(|n| !sc(&["query", n]).contains("STOPPED")) {
         std::thread::sleep(Duration::from_millis(250));
@@ -76,12 +77,14 @@ pub fn pause_listed(names: &[&str]) -> Vec<String> {
     stopped
 }
 
-fn resume_services(names: &[String]) {
-    resume_listed(names)
-}
-
+/// Starts the services again. One that is still stopping (a very short session) refuses to start, so it
+/// is given a moment first.
 pub fn resume_listed(names: &[String]) {
+    let until = Instant::now() + Duration::from_secs(5);
     for name in names {
+        while Instant::now() < until && sc(&["query", name]).contains("STOP_PENDING") {
+            std::thread::sleep(Duration::from_millis(250));
+        }
         sc(&["start", name]);
     }
 }
@@ -128,7 +131,7 @@ impl Boost {
     pub fn recover(&self) {
         end_plan(&self.engine);
         if let Some(saved) = self.engine.recall("boost-services") {
-            resume_services(&serde_json::from_str::<Vec<String>>(&saved).unwrap_or_default());
+            resume_listed(&serde_json::from_str::<Vec<String>>(&saved).unwrap_or_default());
             self.engine.remember("boost-services", None);
         }
     }
@@ -180,8 +183,17 @@ fn end_plan(engine: &Engine) {
     engine.remember("boost-plan", None);
 }
 
+/// The game to boost: the program in front, when it is one. Launchers and tools that share a game's
+/// file name (every Java program is "javaw") only count while they are in front, and the real game takes
+/// over as soon as it is.
+fn game_in_front<'a>(procs: &'a [(u32, String)], games: &HashSet<String>, front: Option<u32>) -> Option<&'a (u32, String)> {
+    procs.iter().find(|(pid, file)| Some(*pid) == front && games.contains(&stem(file)))
+}
+
 struct Session {
     pid: u32,
+    /// Priority the game had before we raised it.
+    priority: Option<u32>,
     timer: bool,
     last_purge: Option<Instant>,
     paused: Vec<String>,
@@ -211,10 +223,15 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
             }
         }
         if let Some(s) = session.take() {
+            if let Some(before) = s.priority {
+                if native::priority(s.pid) == Some(PRIORITY_ABOVE_NORMAL) {
+                    native::set_priority(s.pid, before);
+                }
+            }
             if s.timer {
                 native::timer(options.timer_res, false);
             }
-            resume_services(&s.paused);
+            resume_listed(&s.paused);
             if !s.paused.is_empty() {
                 engine.remember("boost-services", None);
             }
@@ -228,19 +245,18 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
 
     while !stop.load(Ordering::SeqCst) {
         let procs = native::processes();
+        let game = game_in_front(&procs, &games, native::foreground_pid());
         let mut closed = false;
         match &mut session {
             None => {
-                if let Some((pid, file)) = procs.iter().find(|(_, f)| games.contains(&stem(f))) {
+                if let Some((pid, file)) = game {
                     let name = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file).to_string();
-                    if options.priority {
-                        native::set_priority(*pid, PRIORITY_HIGH);
-                    }
+                    let raised = options.priority && native::priority(*pid) == Some(PRIORITY_NORMAL) && native::set_priority(*pid, PRIORITY_ABOVE_NORMAL);
                     if options.lower_background {
                         lower(&procs, &mut lowered);
                     }
                     let timer = options.timer.then(|| native::timer(options.timer_res, true));
-                    let paused = if options.services { pause_services() } else { Vec::new() };
+                    let paused = if options.services { pause_services(PAUSABLE) } else { Vec::new() };
                     if !paused.is_empty() {
                         engine.remember("boost-services", Some(&json!(paused).to_string()));
                     }
@@ -254,11 +270,11 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                         s.purges = 0;
                     }
                     listener(Some(name));
-                    session = Some(Session { pid: *pid, timer: timer.is_some(), last_purge: None, paused });
+                    session = Some(Session { pid: *pid, priority: raised.then_some(PRIORITY_NORMAL), timer: timer.is_some(), last_purge: None, paused });
                 }
             }
             Some(s) => {
-                if !procs.iter().any(|(pid, _)| *pid == s.pid) {
+                if !procs.iter().any(|(pid, _)| *pid == s.pid) || game.is_some_and(|(pid, _)| *pid != s.pid) {
                     closed = true;
                 } else {
                     if options.lower_background {
@@ -289,4 +305,18 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
         }
     }
     end(&mut session, &mut lowered);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_game_in_front_is_boosted() {
+        let games: HashSet<String> = ["javaw".to_string()].into();
+        let procs = vec![(1, "javaw.exe".to_string()), (2, "javaw.exe".to_string()), (3, "chrome.exe".to_string())];
+        assert_eq!(game_in_front(&procs, &games, Some(2)).map(|g| g.0), Some(2));
+        assert!(game_in_front(&procs, &games, Some(3)).is_none());
+        assert!(game_in_front(&procs, &games, None).is_none());
+    }
 }

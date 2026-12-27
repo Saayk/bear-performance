@@ -10,9 +10,10 @@ export default function Gaming() {
   const { data, setData, loading, reload } = useCommand('games_list')
   const [busy, setBusy] = useState('')
   // Keep the live session status fresh while this page is open.
-  useEffect(() => { const id = setInterval(reload, 4000); return () => clearInterval(id) }, [reload])
+  useEffect(() => { const id = setInterval(() => { if (document.visibilityState === 'visible') reload() }, 4000); return () => clearInterval(id) }, [reload])
 
   const [apps, setApps] = useState(null)
+  const [more, setMore] = useState(false)
   const [drag, setDrag] = useState(false)
 
   const added = (view) => {
@@ -55,10 +56,10 @@ export default function Gaming() {
   }
 
   const options = [
-    ['boostPriority', 'Prioridad alta para el juego', 'High priority for the game', 'El juego recibe CPU antes que el resto de programas.', 'The game gets CPU before other programs.'],
+    ['boostPriority', 'Más prioridad para el juego', 'More priority for the game', 'El juego recibe CPU antes que el resto de programas.', 'The game gets CPU before other programs.'],
     ['boostBackground', 'Bajar apps de fondo', 'Lower background apps', 'Navegadores, Discord, OneDrive… pasan a prioridad baja mientras juegas.', 'Browsers, Discord, OneDrive… drop to low priority while you play.'],
-    ['boostTimer', 'Temporizador de 0,5 ms', '0.5 ms timer', 'Frame pacing más estable. Necesita el tweak «Resolución de temporizador global» en Windows 11.', 'Steadier frame pacing. Needs the "Global timer resolution" tweak on Windows 11.'],
-    ['boostStandby', 'Vaciar memoria en espera', 'Purge standby memory', 'Si la RAM libre baja de 1 GB, libera la lista standby (como ISLC).', 'When free RAM drops under 1 GB, empties the standby list (like ISLC).'],
+    ['boostTimer', 'Temporizador de 0,5 ms', '0.5 ms timer', 'Fotogramas más regulares en Windows 10. En Windows 11 apenas cambia.', 'Steadier frames on Windows 10. On Windows 11 it barely changes.'],
+    ['boostStandby', 'Vaciar memoria en espera', 'Purge standby memory', 'Normalmente no hace falta y puede causar tirones: Windows ya libera esa memoria solo.', 'Usually not needed and it can cause stutter: Windows already frees that memory by itself.'],
     ['boostPlan', 'Plan de máximo rendimiento al jugar', 'Max performance plan while playing', 'Vuelve a tu plan de energía al salir.', 'Back to your power plan afterwards.'],
     ['boostServices', 'Pausar servicios en segundo plano', 'Pause background services', 'Windows Search, Windows Update, BITS y Optimización de distribución se detienen mientras juegas y vuelven al salir: menos uso de disco y de red.', 'Windows Search, Windows Update, BITS and Delivery Optimization stop while you play and come back afterwards: less disk and network use.']
   ]
@@ -86,9 +87,8 @@ export default function Gaming() {
       if (view === false) return
       setData(view)
       if (view.prefs) savePrefs(view.prefs)
-      const restart = view.report?.reboot && view.report.reboot !== 'none'
       if (!view.launched) toast(t(`Todo listo, pero no pude abrir ${game.name}: ábrelo tú y Game Boost lo toma al instante.`, `All set, but ${game.name} could not be opened: start it yourself and Game Boost takes over at once.`), 'bad')
-      else toast(t(`Abriendo ${game.name} en modo extremo.`, `Opening ${game.name} in extreme mode.`) + (restart ? t(' Algunos cambios rinden del todo tras reiniciar.', ' Some changes work fully after a restart.') : ''), 'ok')
+      else toast(t(`Abriendo ${game.name} con Game Boost.`, `Opening ${game.name} with Game Boost.`), 'ok')
     } catch (e) {
       toast(errorText(e, t), 'bad')
     } finally {
@@ -106,17 +106,14 @@ export default function Gaming() {
 
   return (
     <div className="page">
-      <PageHead title={t('Juegos y Boost', 'Games & Boost')} text={t('Game Boost detecta tus juegos al abrirlos y prepara el PC; al cerrarlos todo vuelve a como estaba.', 'Game Boost spots your games when they open and gets the PC ready; when they close everything goes back.')} />
+      <PageHead title={t('Juegos', 'Games')} />
 
       <div className="card quick">
         <div className="spread">
           <div>
-            <span className="tag">{t('Inicio rápido · modo extremo', 'Quick start · extreme mode')}</span>
+            <span className="tag">{t('Último juego', 'Last game')}</span>
             <div className="quick-game">{top ? top.name : t('Abre un juego y aparecerá aquí', 'Open a game and it shows up here')}</div>
             <p className="sub">{top ? `${ago(top.played)}${top.plays ? t(` · ${top.plays} partidas`, ` · ${top.plays} sessions`) : ''} · ${launcher[top.launcher] ?? '.exe'}` : t('Bear Performance reconoce los juegos que abres y los añade solo.', 'Bear Performance recognises the games you open and adds them by itself.')}</p>
-            <div className="quick-steps">
-              {[['Modo extremo', 'Extreme mode'], ['Optimización del juego', 'Game optimizations'], ['Game Boost al máximo', 'Full Game Boost'], ['RAM liberada', 'RAM freed']].map(([es, en]) => <span key={es} className="pill info"><Icon name="check" />{t(es, en)}</span>)}
-            </div>
           </div>
           {top && (
             <button className="btn play big" disabled={!!busy} onClick={() => play(top)}>
@@ -125,7 +122,7 @@ export default function Gaming() {
           )}
         </div>
         <div className="settings-row" style={{ marginTop: 12 }}>
-          <div><strong>{t('Detectar los juegos que abras', 'Spot the games you open')}</strong><span>{t('Si algo dibuja a pantalla completa como un juego durante unos segundos, se añade a tus juegos con Game Boost. Navegadores, vídeo, Discord y OBS nunca cuentan.', 'Anything that draws full screen like a game for a few seconds is added to your games with Game Boost. Browsers, video, Discord and OBS never count.')}</span></div>
+          <div><strong>{t('Detectar los juegos que abras', 'Spot the games you open')}</strong><span>{t('Los que se abren a pantalla completa se añaden solos a la lista.', 'The ones that open full screen are added to the list by themselves.')}</span></div>
           <Switch label={t('Detectar los juegos que abras', 'Spot the games you open')} checked={prefs.autoDetect} onChange={(v) => savePrefs({ ...prefs, autoDetect: v })} />
         </div>
       </div>
@@ -134,7 +131,7 @@ export default function Gaming() {
         <div className="spread">
           <div>
             <h3>Game Boost</h3>
-            <p className="sub">
+            <p className="sub" aria-live="polite">
               {session ? t(`Jugando a ${session.game}. ${session.lowered} apps de fondo en prioridad baja.`, `Playing ${session.game}. ${session.lowered} background apps at low priority.`)
                 : prefs.boost ? t('Activo. Esperando a que abras un juego.', 'On. Waiting for a game to start.') : t('Apagado.', 'Off.')}
             </p>
@@ -144,7 +141,8 @@ export default function Gaming() {
             <Switch label="Game Boost" checked={prefs.boost} onChange={(v) => savePrefs({ ...prefs, boost: v })} />
           </div>
         </div>
-        <div style={{ marginTop: 10 }}>
+        <button className="more" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="chevron" style={{ transform: more ? 'rotate(180deg)' : 'none' }} />{t('Opciones', 'Options')}</button>
+        {more && <div style={{ marginTop: 10 }}>
           {options.map(([key, es, en, des, den]) => (
             <div className="settings-row" key={key}>
               <div><strong>{t(es, en)}</strong><span>{t(des, den)}</span></div>
@@ -159,15 +157,15 @@ export default function Gaming() {
             </select>
           </div>
           <div className="settings-row">
-            <div><strong>{t('Vaciar la RAM en espera cuando la libre baje de', 'Purge standby RAM when free memory drops under')}</strong><span>{t('Más alto si tu juego tironea con mucha RAM ocupada; 1 GB va bien en casi todos los PC.', 'Higher if your game stutters with RAM nearly full; 1 GB suits almost every PC.')}</span></div>
+            <div><strong>{t('Vaciar la RAM en espera cuando la libre baje de', 'Purge standby RAM when free memory drops under')}</strong><span>{t('Cuanto más bajo, menos veces se vacía.', 'The lower, the less often it is purged.')}</span></div>
             <select value={prefs.boostFreeMb} disabled={!prefs.boostStandby} onChange={(e) => savePrefs({ ...prefs, boostFreeMb: Number(e.target.value) })}>
               {[512, 1024, 2048, 4096].map((mb) => <option key={mb} value={mb}>{mb >= 1024 ? mb / 1024 + ' GB' : mb + ' MB'}</option>)}
             </select>
           </div>
-        </div>
+        </div>}
       </div>
 
-      {prefs.boost && !prefs.tray && <div className="notice warn">{t('Game Boost solo funciona mientras Bear Performance está abierto: ahora cerrar la ventana cierra la app. Si quieres que siga vigilando tus juegos, minimízala en vez de cerrarla o activa «Seguir en la bandeja al cerrar» en Ajustes.', 'Game Boost only works while Bear Performance is open: closing the window now closes the app. To keep it watching your games, minimize instead of closing or turn on "Keep running in the tray when closed" in Settings.')}</div>}
+      {prefs.boost && !prefs.tray && <div className="notice">{t('Game Boost funciona mientras Bear Performance está abierto: minimízalo en vez de cerrarlo.', 'Game Boost works while Bear Performance is open: minimize it instead of closing it.')}</div>}
 
       {apps && (
         <div className="card">
@@ -187,9 +185,9 @@ export default function Gaming() {
         <div className="card-head">
           <div>
             <h3>{t('Tus juegos', 'Your games')}</h3>
-            <p className="sub">{t('Optimizar un juego: GPU de alto rendimiento y sin optimizaciones de pantalla completa; prioridad alta de CPU solo en juegos sin anti-cheat (Game Boost la da en vivo a los demás). La prioridad de red (DSCP) es opcional en Ajustes. Puedes añadir un .exe, un acceso directo, la carpeta del juego, arrastrarlo aquí o elegir una app abierta.', 'Optimizing a game: high-performance GPU and no fullscreen optimizations; high CPU priority only for games without anti-cheat (Game Boost gives it live to the others). Network priority (DSCP) is optional in Settings. You can add an .exe, a shortcut, the game folder, drag it here or pick an open app.')}</p>
+            <p className="sub">{t('«Optimizar» le asigna la gráfica potente. También puedes arrastrar aquí el juego.', '"Optimize" assigns it the powerful graphics card. You can also drag the game here.')}</p>
           </div>
-          <div className="row">
+          <div className="row wrap" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" disabled={!!busy} onClick={() => run('detect', 'detect_games', undefined, (v) => toast(t(`${v.found} juegos encontrados, ${v.added} nuevos.`, `${v.found} games found, ${v.added} new.`), 'ok'))}>
               {busy === 'detect' ? <Spinner /> : <Icon name="search" />}{t('Buscar juegos', 'Find games')}
             </button>

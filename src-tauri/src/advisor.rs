@@ -131,9 +131,9 @@ pub fn advise(s: &Specs) -> Analysis {
 
     reasons.push(match tier {
         "high" => reason(
-            format!("Tu PC es potente ({} hilos, {} GB de RAM, gráfica dedicada): lo que más se gana es en latencia y en los mínimos de FPS, no en la media. Por eso el perfil se centra en input lag, prioridad y red.", s.cores, s.ram_gb),
-            format!("Your PC is powerful ({} threads, {} GB RAM, dedicated graphics): the gains are in latency and FPS lows, not the average. So the profile focuses on input lag, priority and network.", s.cores, s.ram_gb),
-            &["mouse-precision", "foreground-boost", "timer-resolution", "mmcss-games"],
+            format!("Tu PC es potente ({} hilos, {} GB de RAM, gráfica dedicada): lo que más se gana es en latencia y en los mínimos de FPS, no en la media. Por eso el perfil se centra en input lag y prioridad.", s.cores, s.ram_gb),
+            format!("Your PC is powerful ({} threads, {} GB RAM, dedicated graphics): the gains are in latency and FPS lows, not the average. So the profile focuses on input lag and priority.", s.cores, s.ram_gb),
+            &["mouse-precision", "foreground-boost", "mmcss-games"],
         ),
         "mid" => reason(
             format!("Tu PC es de gama media ({} hilos, {} GB de RAM): se gana en fluidez y en quitar cargas de fondo, además de latencia.", s.cores, s.ram_gb),
@@ -149,9 +149,9 @@ pub fn advise(s: &Specs) -> Analysis {
 
     if s.laptop {
         reasons.push(reason(
-            "Es un portátil: usamos el plan «Alto rendimiento» (no «Máximo», que no está pensado para batería y calienta), el ajuste de núcleos, USB y PCIe solo con el cargador puesto, y no tocamos el estrangulamiento de energía. Para jugar, enchúfalo: con batería la CPU y la GPU rinden menos aunque optimices.".into(),
-            "It is a laptop: we use the \"High performance\" plan (not \"Ultimate\", which is not meant for batteries and runs hot), the core, USB and PCIe settings only when plugged in, and we leave power throttling alone. To play, plug it in: on battery the CPU and GPU deliver less no matter what you optimize.".into(),
-            &["power-plan", "core-parking", "usb-pcie"],
+            "Es un portátil: usamos el plan «Alto rendimiento» (no «Máximo», que no está pensado para batería y calienta), los ajustes de USB y PCIe solo con el cargador puesto, y no tocamos el estrangulamiento de energía. Para jugar, enchúfalo: con batería la CPU y la GPU rinden menos aunque optimices.".into(),
+            "It is a laptop: we use the \"High performance\" plan (not \"Ultimate\", which is not meant for batteries and runs hot), the USB and PCIe settings only when plugged in, and we leave power throttling alone. To play, plug it in: on battery the CPU and GPU deliver less no matter what you optimize.".into(),
+            &["power-plan", "usb-pcie"],
         ));
     }
 
@@ -184,9 +184,9 @@ pub fn advise(s: &Specs) -> Analysis {
 
     let boost_free_mb = if s.ram_gb <= 8 {
         reasons.push(reason(
-            format!("Tienes {} GB de RAM: es poco para un juego moderno más Windows. Game Boost vacía la memoria en espera antes (cuando quedan menos de 2 GB libres) y conviene cerrar navegadores y launchers abiertos.", s.ram_gb),
-            format!("You have {} GB of RAM: tight for a modern game plus Windows. Game Boost purges standby memory sooner (when under 2 GB is free) and it helps to close open browsers and launchers.", s.ram_gb),
-            &["background-apps", "edge-background-off", "widgets-off", "sysmain"],
+            format!("Tienes {} GB de RAM: es poco para un juego moderno más Windows. Lo que más ayuda es cerrar navegadores y launchers antes de jugar.", s.ram_gb),
+            format!("You have {} GB of RAM: tight for a modern game plus Windows. What helps most is closing browsers and launchers before you play.", s.ram_gb),
+            &["background-apps", "edge-background-off", "widgets-off"],
         ));
         2048
     } else if s.ram_gb >= 32 {
@@ -221,9 +221,9 @@ pub fn advise(s: &Specs) -> Analysis {
 
     if s.wifi_only {
         reasons.push(reason(
-            "Juegas por Wi-Fi: un cable Ethernet baja el ping y el jitter más que cualquier ajuste de Windows. Mientras tanto, desactivamos el ahorro de energía del adaptador y no activamos marcas de prioridad de red (DSCP), que en Wi-Fi pueden empeorar el ping.".into(),
-            "You play over Wi-Fi: an Ethernet cable lowers ping and jitter more than any Windows setting. Meanwhile we turn off the adapter's power saving and do not turn on network priority marks (DSCP), which can worsen ping on Wi-Fi.".into(),
-            &["nic-power"],
+            "Juegas por Wi-Fi: un cable Ethernet baja el ping y el jitter más que cualquier ajuste de Windows. No tocamos tu adaptador ni activamos marcas de prioridad de red (DSCP), que en Wi-Fi pueden empeorar el ping.".into(),
+            "You play over Wi-Fi: an Ethernet cable lowers ping and jitter more than any Windows setting. We leave your adapter alone and do not turn on network priority marks (DSCP), which can worsen ping on Wi-Fi.".into(),
+            &[],
         ));
     }
 

@@ -1,6 +1,6 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // github.com/Saayk/bear-performance · discord.gg/bearclient
-import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Component, StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { call, windowAction } from './api.js'
@@ -17,29 +17,33 @@ import Memory from './pages/Memory.jsx'
 import Startup from './pages/Startup.jsx'
 import Processes from './pages/Processes.jsx'
 import System from './pages/System.jsx'
+import Tools from './pages/Tools.jsx'
 import Restore from './pages/Restore.jsx'
 import Settings from './pages/Settings.jsx'
 import Welcome from './Welcome.jsx'
 
-const PAGES = [
-  ['overview', 'Resumen', 'Overview', Overview],
-  ['optimize', 'Optimizar', 'Optimize', Optimize],
-  ['profiles', 'Perfiles', 'Profiles', Profiles],
+// What the sidebar shows; everything else opens from one of these (its parent) with a way back.
+const SECTIONS = [
+  ['overview', 'Inicio', 'Home', Overview],
   ['gaming', 'Juegos', 'Games', Gaming],
-  ['fps', 'FPS', 'FPS', Fps],
-  ['crosshair', 'Mira', 'Crosshair', Crosshair],
-  ['network', 'Red', 'Network', Network],
-  ['cleaner', 'Limpieza', 'Cleanup', Cleaner],
-  ['memory', 'Memoria', 'Memory', Memory],
-  ['startup', 'Inicio', 'Startup', Startup],
-  ['processes', 'Procesos', 'Processes', Processes],
-  ['system', 'Mi PC', 'My PC', System],
+  ['network', 'Internet', 'Internet', Network],
+  ['tools', 'Herramientas', 'Tools', Tools],
   ['restore', 'Restaurar', 'Restore', Restore]
 ]
 const SETTINGS = ['settings', 'Ajustes', 'Settings', Settings]
-const ALL = [...PAGES, SETTINGS]
+const INNER = [
+  ['optimize', 'overview', Optimize],
+  ['profiles', 'overview', Profiles],
+  ['fps', 'tools', Fps],
+  ['crosshair', 'tools', Crosshair],
+  ['cleaner', 'tools', Cleaner],
+  ['startup', 'tools', Startup],
+  ['processes', 'tools', Processes],
+  ['memory', 'tools', Memory],
+  ['system', 'tools', System]
+]
 
-const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: true, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, gameDscp: false, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
+const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: false, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, gameDscp: false, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
 
 /** Sections down the left side with a silver pill that slides to the active one; Settings sits at the bottom. */
 function Tabs({ page, setPage, t, openLink }) {
@@ -62,7 +66,7 @@ function Tabs({ page, setPage, t, openLink }) {
   return (
     <nav className="tabs" ref={bar} aria-label={t('Secciones', 'Sections')}>
       {pill && <span className="tab-indicator" style={{ height: pill.h, transform: `translateY(${pill.y}px)` }} />}
-      {PAGES.map(tab)}
+      {SECTIONS.map(tab)}
       <span className="tab-spacer" />
       <button className="side-promo" onClick={() => openLink('bearclient')} title="Bear Client">
         <img src="/bearclient.png" alt="" />
@@ -86,7 +90,10 @@ function PowerMenu({ t }) {
   }, [open])
   const run = async (command, args) => {
     setOpen(false)
-    try { await call(command, args) } catch (e) { toast(errorText(e, t), 'bad') }
+    try {
+      const r = await call(command, args)
+      if (r?.failed) toast(t(`${r.failed} cambios no se pudieron deshacer, así que Bear Performance sigue abierto. Míralos en Restaurar.`, `${r.failed} changes could not be undone, so Bear Performance stays open. See them in Restore.`), 'bad')
+    } catch (e) { toast(errorText(e, t), 'bad') }
   }
   const items = [
     [t('Salir por completo', 'Exit completely'), t('Cierra Bear Performance y todo lo que hace en segundo plano.', 'Closes Bear Performance and everything it does in the background.'), () => run('quit_app')],
@@ -148,8 +155,9 @@ function App() {
   // errorText() reads this: it only tells people to "run as administrator" when they are not.
   useEffect(() => { globalThis.__bearAdmin = prefs.admin }, [prefs.admin])
 
-  // Live counters for the overview (read straight from Windows by the backend).
+  // Live counters, only while the home page is on screen (slower when another window has the focus).
   useEffect(() => {
+    if (page !== 'overview') return undefined
     let alive = true
     let timer
     const tick = async () => {
@@ -159,11 +167,11 @@ function App() {
           if (alive) setSamples((list) => [...list.slice(-59), s])
         } catch { /* keep the last values */ }
       }
-      if (alive) timer = setTimeout(tick, prefs.interval)
+      if (alive) timer = setTimeout(tick, document.hasFocus() ? prefs.interval : prefs.interval * 4)
     }
     tick()
     return () => { alive = false; clearTimeout(timer) }
-  }, [prefs.interval])
+  }, [prefs.interval, page])
 
   const savePrefs = useCallback(async (next) => {
     setPrefs(next)
@@ -171,8 +179,9 @@ function App() {
   }, [])
 
   const openLink = useCallback((id) => call('open_link', { id }).catch(() => undefined), [])
-  const current = ALL.find((p) => p[0] === page) ?? ALL[0]
-  const Page = current[3]
+  const inner = INNER.find((p) => p[0] === page)
+  const section = [...SECTIONS, SETTINGS].find((p) => p[0] === (inner ? inner[1] : page)) ?? SECTIONS[0]
+  const Page = inner ? inner[2] : section[3]
   const live = samples.at(-1)
 
   return (
@@ -192,23 +201,24 @@ function App() {
             <button className="close" aria-label={t('Cerrar', 'Close')} onClick={() => windowAction('close')}><Icon name="close" /></button>
           </div>
         </header>
-        <Tabs page={page} setPage={setPage} t={t} openLink={openLink} />
+        <Tabs page={section[0]} setPage={setPage} t={t} openLink={openLink} />
         <main className="content">
           {prefs.admin === false && (
             <div className="notice warn banner-admin">
-              <span className="grow">{t('Modo limitado: Bear Performance no tiene permisos de administrador. Puedes mirar tu PC, pero optimizar, medir FPS y vaciar la memoria los necesitan.',
-                'Limited mode: Bear Performance has no administrator rights. You can look at your PC, but optimizing, measuring FPS and purging memory need them.')}</span>
+              <span className="grow">{t('Sin permisos de administrador no se puede optimizar ni medir FPS.',
+                'Without administrator rights it cannot optimize or measure FPS.')}</span>
               <button className="btn primary" onClick={() => call('relaunch_admin').catch((e) => toast(errorText(e, t), 'bad'))}>{t('Reiniciar como administrador', 'Restart as administrator')}</button>
             </div>
           )}
           <UpdateBanner t={t} />
-          <Page key={page} live={live} />
+          {inner && <button className="back" onClick={() => setPage(section[0])}><Icon name="arrow" style={{ transform: 'rotate(180deg)' }} />{t(section[1], section[2])}</button>}
+          <Page key={page} />
         </main>
         <footer className="footer">
           <span className={'dot' + (prefs.boost ? ' on' : '')} />
           <span>{prefs.boost ? t('Game Boost activo', 'Game Boost on') : t('Game Boost apagado', 'Game Boost off')}</span>
           <span className="grow" />
-          <span><b>Bear Performance</b> v{prefs.version} · by <b>Bear Client</b> · {t('desarrollado por', 'developed by')} <b>Saayk</b></span>
+          <span>v{prefs.version} · {t('por', 'by')} <b>Saayk</b></span>
           <button className="link heart" onClick={() => openLink('github')}><Icon name="heart" />{t('Apoyar', 'Support')}</button>
           <button className="link discord" onClick={() => openLink('discord')}><Icon name="discord" />Discord</button>
         </footer>
@@ -218,8 +228,27 @@ function App() {
   )
 }
 
+/** A failing page must never leave a black window that cannot even be closed. */
+class Guard extends Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) { return { error } }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="crash">
+        <h2>Algo ha fallado / Something went wrong</h2>
+        <p className="muted small mono">{String(this.state.error?.message ?? this.state.error)}</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => location.reload()}>Reintentar / Try again</button>
+          <button className="btn" onClick={() => call('quit_app')}>Salir / Exit</button>
+        </div>
+      </div>
+    )
+  }
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ToastHost><App /></ToastHost>
+    <Guard><ToastHost><App /></ToastHost></Guard>
   </StrictMode>
 )

@@ -38,7 +38,7 @@ export default function Restore() {
   const changes = data?.changes ?? []
   return (
     <div className="page">
-      <PageHead title={t('Restauración', 'Restore')} text={t('Cada cambio guarda el valor exacto que había antes. Deshazlo uno a uno o todos a la vez.', 'Every change keeps the exact value that was there before. Undo them one by one or all at once.')}>
+      <PageHead title={t('Restaurar', 'Restore')} text={t('Vuelve a los valores que tenías antes.', 'Go back to the values you had before.')}>
         <button className="btn danger" disabled={!!busy || !changes.length} onClick={restoreAll}>{busy === 'all' ? <Spinner /> : <Icon name="undo" />}{t('Deshacer todo', 'Undo everything')}</button>
       </PageHead>
       <div className="card">
@@ -54,7 +54,6 @@ export default function Restore() {
           </div>
         )}
       </div>
-      <div className="notice">{t('Consejo: en Ajustes puedes pedir un punto de restauración de Windows antes de cada optimización, como red de seguridad extra.', 'Tip: in Settings you can ask for a Windows restore point before each optimization, as an extra safety net.')}</div>
     </div>
   )
 }

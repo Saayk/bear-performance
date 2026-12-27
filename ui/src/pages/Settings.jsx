@@ -59,15 +59,15 @@ export default function Settings() {
   const toast = useToast()
   const set = (key, value) => savePrefs({ ...prefs, [key]: value })
   async function reanalyze() {
-    try { const r = await call('analyze_pc'); toast(r.changed ? t('Tu hardware cambió desde el último análisis. Mira Resumen > Tu PC.', 'Your hardware changed since the last analysis. See Overview > Your PC.') : t('Análisis actualizado. Mira Resumen > Tu PC.', 'Analysis updated. See Overview > Your PC.'), 'ok') } catch (e) { toast(errorText(e, t), 'bad') }
+    try { const r = await call('analyze_pc'); toast(r.changed ? t('Tu hardware cambió desde el último análisis. Mira los consejos en Inicio.', 'Your hardware changed since the last analysis. See the tips on Home.') : t('Análisis actualizado. Mira los consejos en Inicio.', 'Analysis updated. See the tips on Home.'), 'ok') } catch (e) { toast(errorText(e, t), 'bad') }
   }
 
   const toggles = [
-    ['startup', 'Iniciar con Windows', 'Start with Windows', 'Arranca minimizado en la bandeja al iniciar sesión, para que Game Boost esté listo.', 'Starts minimized in the tray at sign-in so Game Boost is ready.'],
-    ['tray', 'Seguir en la bandeja al cerrar', 'Keep running in the tray when closed', 'Si lo apagas, cerrar la ventana cierra Bear Performance del todo (sin procesos en segundo plano). Game Boost, la limpieza y las actualizaciones automáticas solo funcionan mientras está abierto.', 'If off, closing the window quits Bear Performance completely (no background processes). Game Boost, cleanup and automatic updates only work while it is open.'],
+    ['startup', 'Iniciar con Windows', 'Start with Windows', 'Se abre minimizado al iniciar sesión, para que Game Boost esté listo.', 'Opens minimized at sign-in so Game Boost is ready.'],
+    ['tray', 'Seguir en la bandeja al cerrar', 'Keep running in the tray when closed', 'Apagado: la X cierra Bear Performance del todo. Encendido: la X lo esconde junto al reloj y sigue funcionando.', 'Off: the X closes Bear Performance completely. On: the X hides it next to the clock and it keeps working.'],
     ['notifications', 'Notificaciones', 'Notifications', 'Avisos de Game Boost, limpieza automática y actualizaciones.', 'Game Boost, automatic cleanup and update alerts.'],
     ['restorePoint', 'Punto de restauración antes de optimizar', 'Restore point before optimizing', 'Crea un punto de restauración de Windows antes de aplicar optimizaciones.', 'Creates a Windows restore point before applying optimizations.'],
-    ['gameDscp', 'Prioridad de red por juego (DSCP)', 'Network priority per game (DSCP)', 'Marca el tráfico de cada juego optimizado como prioritario. Solo ayuda si tu router o Wi-Fi lo respeta; en algunas redes Wi-Fi puede empeorar el ping, por eso viene apagado. Se aplica al optimizar un juego.', 'Marks each optimized game\'s traffic as priority. It only helps if your router or Wi-Fi honours it; on some Wi-Fi networks it can worsen ping, so it is off by default. Applied when you optimize a game.'],
+    ['gameDscp', 'Prioridad de red por juego (DSCP)', 'Network priority per game (DSCP)', 'Solo ayuda si tu router lo respeta; en algunas redes Wi-Fi empeora el ping. Se aplica al optimizar un juego.', 'It only helps if your router honours it; on some Wi-Fi networks it worsens ping. Applied when you optimize a game.'],
     ['autoClean', 'Limpieza automática semanal', 'Weekly automatic cleanup', 'Temporales, volcados y descargas de Windows Update, una vez por semana.', 'Temp files, crash dumps and Windows Update downloads, once a week.']
   ]
   const looks = [
@@ -78,18 +78,6 @@ export default function Settings() {
   return (
     <div className="page">
       <PageHead title={t('Ajustes', 'Settings')} />
-      <div className="card promo">
-        <img src="/bearclient.png" alt="" />
-        <div style={{ flex: 1 }}>
-          <h3 className="metal">{t('¿Te gustó Bear Performance? Prueba Bear Client', 'Like Bear Performance? Try Bear Client')}</h3>
-          <p>{t('Nuestro propio cliente de Minecraft, hecho para ir junto a Bear Performance: el PC optimizado por fuera y Minecraft optimizado por dentro. Game Boost reconoce Minecraft solo y le da prioridad en cuanto lo abres. Los dos juntos: el máximo rendimiento.',
-            'Our own Minecraft client, made to run alongside Bear Performance: your PC optimized on the outside and Minecraft optimized on the inside. Game Boost recognizes Minecraft by itself and gives it priority as soon as you open it. Both together: maximum performance.')}</p>
-          <div className="tags">
-            <span>{t('Gratis', 'Free')}</span><span>1.8.9 – 26</span><span>{t('Compatible con Bear Performance', 'Works with Bear Performance')}</span>
-          </div>
-        </div>
-        <button className="btn primary" onClick={() => openLink('bearclient')}><Icon name="download" />{t('Descargar Bear Client', 'Get Bear Client')}</button>
-      </div>
       <div className="card">
         <div className="settings-row">
           <div><strong>{t('Idioma', 'Language')}</strong></div>
@@ -114,7 +102,7 @@ export default function Settings() {
           </div>
         ))}
         <div className="settings-row">
-          <div><strong>{t('Frecuencia del monitor', 'Monitor refresh')}</strong><span>{t('Cada cuánto se actualizan CPU, GPU y RAM en el resumen.', 'How often CPU, GPU and RAM update on the overview.')}</span></div>
+          <div><strong>{t('Frecuencia del monitor', 'Monitor refresh')}</strong><span>{t('Cada cuánto se actualizan CPU, GPU y RAM en Inicio.', 'How often CPU, GPU and RAM update on Home.')}</span></div>
           <select value={prefs.interval} onChange={(e) => set('interval', Number(e.target.value))}>
             {[1000, 1500, 3000, 5000].map((ms) => <option key={ms} value={ms}>{ms / 1000} s</option>)}
           </select>
@@ -123,16 +111,25 @@ export default function Settings() {
 
       <div className="card">
         <div className="settings-row">
-          <div><strong>{t('Apagar y cerrar Bear Performance', 'Turn off and close Bear Performance')}</strong><span>{t('El botón de apagado de arriba a la derecha: «Salir por completo» cierra la app; «Apagar y salir» además quita Game Boost, mira e inicio con Windows; «Apagar, deshacer todo y salir» además restaura todas las optimizaciones. Para desinstalar: Configuración de Windows > Aplicaciones; el desinstalador te ofrece restaurar tu PC.', 'The power button at the top right: "Quit completely" closes the app; "Turn off and quit" also removes Game Boost, the crosshair and start with Windows; "Turn off, undo everything and quit" also restores every optimization. To uninstall: Windows Settings > Apps; the uninstaller offers to restore your PC.')}</span></div>
-        </div>
-        <div className="settings-row">
-          <div><strong>{t('Analizar mi PC de nuevo', 'Analyze my PC again')}</strong><span>{t('Vuelve a leer tu hardware, actualiza la memoria de Bear Performance y recomienda un perfil.', 'Reads your hardware again, updates Bear Performance\'s memory of your PC and recommends a profile.')}</span></div>
+          <div><strong>{t('Analizar mi PC de nuevo', 'Analyze my PC again')}</strong><span>{t('Hazlo si cambias alguna pieza.', 'Do it if you change any part.')}</span></div>
           <button className="btn" onClick={reanalyze}><Icon name="search" />{t('Analizar', 'Analyze')}</button>
         </div>
       </div>
 
       <Updates />
 
+      <div className="card promo">
+        <img src="/bearclient.png" alt="" />
+        <div style={{ flex: 1 }}>
+          <h3 className="metal">{t('¿Te gustó Bear Performance? Prueba Bear Client', 'Like Bear Performance? Try Bear Client')}</h3>
+          <p>{t('Nuestro propio cliente de Minecraft, hecho para ir junto a Bear Performance: el PC optimizado por fuera y Minecraft optimizado por dentro. Game Boost reconoce Minecraft solo y le da prioridad en cuanto lo abres. Los dos juntos: el máximo rendimiento.',
+            'Our own Minecraft client, made to run alongside Bear Performance: your PC optimized on the outside and Minecraft optimized on the inside. Game Boost recognizes Minecraft by itself and gives it priority as soon as you open it. Both together: maximum performance.')}</p>
+          <div className="tags">
+            <span>{t('Gratis', 'Free')}</span><span>1.8.9 – 26</span><span>{t('Compatible con Bear Performance', 'Works with Bear Performance')}</span>
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => openLink('bearclient')}><Icon name="download" />{t('Descargar Bear Client', 'Get Bear Client')}</button>
+      </div>
       <div className="card about">
         <img src="/logo.svg" alt="" />
         <div style={{ flex: 1 }}>

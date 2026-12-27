@@ -154,6 +154,9 @@ fn work_dir() -> std::path::PathBuf {
 /// if that did not work opens the installer window instead of reopening the old version unnoticed.
 /// Everything it does is written to `update.log` in the update folder.
 fn helper_script(pid: u32, process: &str, exe: &str, installer: &str, version: &str, log: &str, relaunch: bool) -> String {
+    // Installing after a quit: if the app was opened again meanwhile, leave it alone (closing it looked like
+    // "it does not open"); the update waits for the next quit.
+    let respect = if relaunch { String::new() } else { format!("if (Get-Process -Name {} -ErrorAction SilentlyContinue) {{ Write-UpdateLog 'the app was opened again: not installing now'; exit }}", sys::quote(process)) };
     let reopen = if relaunch { format!("Start-Process -FilePath {}", sys::quote(exe)) } else { "Write-UpdateLog 'not reopening: the app was closed on purpose'".to_string() };
     format!(
         "$ErrorActionPreference = 'Continue'
@@ -162,6 +165,7 @@ fn helper_script(pid: u32, process: &str, exe: &str, installer: &str, version: &
          function Get-InstalledVersion {{ try {{ (Get-Item -LiteralPath {exe}).VersionInfo.FileVersion }} catch {{ '' }} }}
          Write-UpdateLog ('helper started; installed version ' + (Get-InstalledVersion) + '; wanted {version}')
          Wait-Process -Id {pid} -Timeout 90 -ErrorAction SilentlyContinue
+         {respect}
          Get-Process -Name {process} -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne $PID }} | Stop-Process -Force -ErrorAction SilentlyContinue
          Start-Sleep -Seconds 2
          $ok = $false
@@ -264,5 +268,6 @@ mod tests {
         let script = helper_script(1, "bear-performance", "C:\\P\\bear-performance.exe", "C:\\T\\setup.exe", "0.5.2", "C:\\T\\update.log", false);
         assert!(!script.contains("Start-Process -FilePath 'C:\\P\\bear-performance.exe'"));
         assert!(script.contains("'/S'"));
+        assert!(script.find("not installing now").unwrap() < script.find("Stop-Process").unwrap());
     }
 }

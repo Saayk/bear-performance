@@ -97,7 +97,7 @@ export default function Profiles() {
         </div>
         {isOpen && (
           <div className="prof-body">
-            <div className="notice">{t('Todo lo de abajo se guarda con el valor anterior y se deshace con «Deshacer» o desde Restauración. Nada baja el rendimiento: solo se quitan frenos.', 'Everything below is saved with its previous value and is undone with "Undo" or from Restore. Nothing lowers performance: only brakes are removed.')}</div>
+            <div className="notice">{t('Todo lo de abajo se guarda con el valor anterior y se deshace con «Deshacer» o desde Restauración.', 'Everything below is saved with its previous value and is undone with "Undo" or from Restore.')}</div>
             <h4>{t('Qué hará en tu PC', 'What it will do to your PC')}</h4>
             {p.tweaks.map((id) => row(id, p))}
             {p.optional.length > 0 && (<>
@@ -115,7 +115,7 @@ export default function Profiles() {
                 </div>
               ))}
             </>)}
-            {p.kind === 'game' && !p.games.length && <div className="notice">{t('Añade el juego en «Juegos» y este perfil también le fijará la gráfica de alto rendimiento y quitará las optimizaciones de pantalla completa.', 'Add the game under "Games" and this profile will also pin its high-performance GPU and remove fullscreen optimizations.')}<button className="link" onClick={() => navigate('gaming')}>{t('Ir a Juegos', 'Go to Games')}</button></div>}
+            {p.kind === 'game' && !p.games.length && <div className="notice">{t('Añade el juego en «Juegos» y este perfil también le fijará la gráfica de alto rendimiento.', 'Add the game under "Games" and this profile will also pin its high-performance GPU.')}<button className="link" onClick={() => navigate('gaming')}>{t('Ir a Juegos', 'Go to Games')}</button></div>}
           </div>
         )}
       </div>
@@ -124,7 +124,7 @@ export default function Profiles() {
 
   return (
     <div className="page">
-      <PageHead title={t('Perfiles', 'Profiles')} text={t('Un perfil agrupa optimizaciones y te explica todo lo que hace. Elige uno general o uno para tu juego. Todo se puede deshacer.', 'A profile bundles optimizations and explains everything it does. Pick a general one or one for your game. Everything can be undone.')}>
+      <PageHead title={t('Perfiles', 'Profiles')} text={t('Un grupo de ajustes para tu PC o para un juego. Todo se puede deshacer.', 'A group of settings for your PC or for one game. Everything can be undone.')}>
         <button className="btn ghost" onClick={() => { list.reload(); tweaks.reload() }} disabled={list.loading}><Icon name="refresh" />{t('Actualizar', 'Refresh')}</button>
       </PageHead>
       {(list.loading && !list.data) && <div className="card"><div className="skeleton" style={{ height: 180 }} /></div>}

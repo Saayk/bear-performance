@@ -23,7 +23,7 @@ const NUMBER_SETTINGS: &[(&str, i64, i64)] = &[
 pub fn defaults() -> Value {
     json!({
         "language": "es", "interval": 1500, "motion": true, "tray": false, "notifications": true,
-        "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": true, "boostPlan": true,
+        "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": false, "boostPlan": true,
         "autoClean": false, "restorePoint": true,
         "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false,
         "autoDetect": true, "gameDscp": false,
@@ -91,19 +91,47 @@ pub fn open(dir: &Path) -> Db {
     let _ = std::fs::create_dir_all(dir);
     let file = dir.join("bearperformance.sqlite");
     migrate(&file);
-    let c = Connection::open(&file).expect("open database");
+    // A damaged or locked file must never keep the app from opening: it is set aside (not deleted) and a
+    // new one is started; if even that fails, this run works from memory.
+    let c = connect(&file).unwrap_or_else(|_| {
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("bearperformance.sqlite{suffix}");
+            let _ = std::fs::rename(dir.join(&name), dir.join(format!("damaged-{}-{name}", now_iso().replace(':', "-"))));
+        }
+        connect(&file).or_else(|_| prepare(Connection::open_in_memory()?)).expect("database in memory")
+    });
+    Arc::new(Mutex::new(c))
+}
+
+fn connect(file: &Path) -> rusqlite::Result<Connection> {
+    prepare(Connection::open(file)?)
+}
+
+fn prepare(c: Connection) -> rusqlite::Result<Connection> {
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
     c.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
          CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS games (path TEXT PRIMARY KEY, name TEXT NOT NULL, added TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS fps_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT NOT NULL, game TEXT NOT NULL, label TEXT NOT NULL, stats TEXT NOT NULL);",
-    )
-    .expect("schema");
+    )?;
     // Added in 0.5.0: how to start each game and how often it is played (fails harmlessly once added).
     for column in ["launch TEXT", "plays INTEGER NOT NULL DEFAULT 0", "played TEXT"] {
         let _ = c.execute(&format!("ALTER TABLE games ADD COLUMN {column}"), []);
     }
-    Arc::new(Mutex::new(c))
+    Ok(c)
+}
+
+/// Once per PC: older versions (and quick start) turned standby purging on for everybody. "Free" memory is
+/// almost always under the limit on a healthy Windows, so it emptied the file cache every 45 s while
+/// playing and the game had to read the disk again: stutter.
+pub fn retire_standby_purge(db: &Db) {
+    let mut p = preferences(db);
+    if p["boostStandby"] == true {
+        p["boostStandby"] = json!(false);
+        p["startup"] = json!(false); // only needed to pass validation, never stored
+        let _ = save_preferences(db, &p);
+    }
 }
 
 /// Saved preferences over the defaults.
@@ -218,6 +246,29 @@ mod tests {
         assert_eq!(parse_iso("2026-12-12T00:00:00.000Z"), Some(1_797_033_600_000));
         let ms = parse_iso(&now).unwrap();
         assert!(ms > 1_700_000_000_000);
+    }
+
+    #[test]
+    fn a_damaged_database_is_set_aside_and_the_app_still_opens() {
+        let dir = std::env::temp_dir().join(format!("bp-store-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bearperformance.sqlite"), vec![7u8; 8192]).unwrap();
+        let db = open(&dir);
+        assert_eq!(preferences(&db)["language"], "es");
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("damaged-")));
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standby_purge_is_turned_off_once() {
+        let db: Db = Arc::new(Mutex::new(prepare(Connection::open_in_memory().unwrap()).unwrap()));
+        let mut p = preferences(&db);
+        p["startup"] = json!(false);
+        p["boostStandby"] = json!(true);
+        save_preferences(&db, &p).unwrap();
+        retire_standby_purge(&db);
+        assert_eq!(preferences(&db)["boostStandby"], false);
     }
 
     /// Saved preferences never hold "startup" (it comes from the scheduled task), so a save built from

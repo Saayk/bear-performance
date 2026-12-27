@@ -6,13 +6,26 @@
 
 ---
 
-**ES** — Bear Performance ajusta Windows para jugar: plan de energía, input lag, GPU, red, servicios,
-limpieza, memoria en espera y un Game Boost que prepara el PC al abrir un juego. Sin cuentas, sin
+**ES** — Bear Performance ajusta Windows para jugar: plan de energía, input lag, GPU, servicios,
+limpieza y un Game Boost que prepara el PC al abrir un juego. Sin cuentas, sin
 anuncios y sin telemetría.
 
-**EN** — Bear Performance tunes Windows for gaming: power plan, input lag, GPU, network, services,
-cleanup, standby memory and a Game Boost that gets the PC ready when a game opens. No accounts, no
+**EN** — Bear Performance tunes Windows for gaming: power plan, input lag, GPU, services,
+cleanup and a Game Boost that gets the PC ready when a game opens. No accounts, no
 ads and no telemetry.
+
+## 0.6.0
+
+- **Internet**: los ajustes de red que podían empeorar la conexión (Nagle, límite de red, ahorro del adaptador) ya no se recomiendan ni van en los perfiles. Botón «Reparar internet». Un DNS solo se cambia si responde desde tu conexión, y nunca en una VPN. Las actualizaciones no se descargan mientras juegas.
+  Network settings that could worsen the connection are no longer recommended or part of any profile. "Repair internet" button. DNS is only changed when it answers from your connection, and never on a VPN. Updates are not downloaded while you play.
+- **FPS**: «Jugar» ya no activa todo el catálogo. Game Boost ya no vacía la memoria en espera por defecto (causaba tirones), usa una prioridad que no ahoga al resto del sistema y la devuelve al terminar. Los Ryzen X3D de dos chiplets conservan el plan equilibrado.
+  "Play" no longer turns on the whole catalog. Game Boost no longer purges standby memory by default (it caused stutter), uses a priority that does not starve the rest of the system and puts it back. Dual-chiplet Ryzen X3D keep the balanced plan.
+- **Aviso para quien viene de versiones anteriores / For existing users**: Inicio ofrece deshacer esos ajustes con un clic.
+  Home offers to undo those settings in one click.
+- **Abrir y cerrar / Opening and closing**: una base de datos dañada o un icono de bandeja que falla ya no impiden abrir; si no puede arrancar, lo dice y deja `crash.log`. Cerrar termina siempre en menos de 10 segundos.
+  A damaged database or a failing tray icon no longer keep it from opening; if it cannot start it says so and leaves `crash.log`. Closing always ends within 10 seconds.
+- **Más simple / Simpler**: de 14 secciones a 6, un solo botón «Optimizar» y bienvenida de un paso.
+  From 14 sections to 6, a single "Optimize" button and a one-step welcome.
 
 ## 0.5.3
 

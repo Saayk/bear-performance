@@ -36,6 +36,8 @@ pub enum Spot {
 pub struct Spotter {
     streak: HashMap<u32, u32>,
     done: HashSet<u32>,
+    /// Looks spent on a program that has not drawn like a game yet.
+    tries: HashMap<u32, u32>,
 }
 
 /// Programs that are never games: ordinary apps, launchers and anything inside the Windows folder.
@@ -87,11 +89,23 @@ impl Spotter {
             return Some(Spot::Played { path });
         }
         let known = boost::KNOWN_GAMES.contains(&file.as_str());
+        // Ordinary windowed programs never start the frame counter, and one that does not turn out to be
+        // a game is given up on after two minutes: the event stream is not free on slow PCs.
+        if !(front.fullscreen || known) {
+            return None;
+        }
+        self.tries.retain(|pid, _| *pid == front.pid);
+        let tries = self.tries.entry(front.pid).or_insert(0);
+        *tries += 1;
+        if *tries > 24 {
+            self.done.insert(front.pid);
+            return None;
+        }
         if !need_fps() {
             return None;
         }
         let drawing = fps::live()["apps"].as_array().is_some_and(|apps| apps.iter().any(|a| a["pid"] == front.pid && a["fps"].as_f64().unwrap_or(0.0) >= MIN_FPS));
-        if !(drawing && (front.fullscreen || known)) {
+        if !drawing {
             self.streak.remove(&front.pid);
             return None;
         }

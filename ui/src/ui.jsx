@@ -42,6 +42,7 @@ export function errorText(error, t) {
     'not-applicable': t('No aplica a este PC.', 'Not applicable to this PC.'),
     'not-verified': t('Windows no aceptó el cambio. ¿Bear Performance está como administrador?', 'Windows refused the change. Is Bear Performance running as administrator?'),
     'no-adapter': t('No hay ningún adaptador de red conectado.', 'No connected network adapter.'),
+    'dns-unreachable': t('Ese DNS no responde desde tu conexión, así que no se ha cambiado nada.', 'That DNS does not answer from your connection, so nothing was changed.'),
     'no-performance-plan': t('Este PC no tiene un plan de alto rendimiento disponible.', 'This PC has no high performance plan available.'),
     'update-offline': t('No se pudo contactar con GitHub. Revisa tu conexión, el antivirus o el firewall, o descarga la versión desde la página de GitHub.', 'Could not reach GitHub. Check your connection, antivirus or firewall, or download the version from the GitHub page.'),
     'update-manual': t('Esta versión no se puede instalar sola desde aquí: descárgala desde la página de GitHub.', 'This version cannot be installed from here: download it from the GitHub page.'),
@@ -79,7 +80,23 @@ export function failureText(entry, tweaks, lang, t) {
   return name ? `${name}: ${reason}` : reason
 }
 
+/** What is left to do for the changes to take effect. */
+export function rebootText(reboot, t) {
+  return reboot === 'restart' ? t(' Reinicia el PC para que todo tenga efecto.', ' Restart the PC for everything to take effect.')
+    : reboot === 'relogin' ? t(' Cierra sesión y vuelve a entrar para terminar.', ' Sign out and back in to finish.') : ''
+}
+
+/** Tells the result of applying optimizations; false when the user said no. */
+export function applyReport(report, tweaks, lang, t, toast) {
+  if (report === false) return false
+  const n = report.applied.length
+  toast((n === 1 ? t('1 ajuste aplicado.', '1 setting applied.') : t(`${n} ajustes aplicados.`, `${n} settings applied.`)) + rebootText(report.reboot, t), n ? 'ok' : 'bad')
+  report.failed.forEach((f) => toast(failureText(f, tweaks, lang, t), 'bad'))
+  return true
+}
+
 const PATHS = {
+  tools: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   overview: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
   optimize: 'M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z',
   gaming: 'M7.5 8h9a5 5 0 0 1 4.9 6l-.7 3.4a2.5 2.5 0 0 1-4.4 1.1L14.5 16h-5l-1.8 2.5a2.5 2.5 0 0 1-4.4-1.1L2.6 14a5 5 0 0 1 4.9-6zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01',
@@ -258,7 +275,7 @@ export function ToastHost({ children }) {
   const push = useCallback((text, kind = 'info') => {
     const id = Math.random()
     setItems((list) => [...list, { id, text, kind }])
-    setTimeout(() => setItems((list) => list.filter((i) => i.id !== id)), 4800)
+    setTimeout(() => setItems((list) => list.filter((i) => i.id !== id)), Math.max(4800, text.length * 70))
   }, [])
   return (
     <ToastContext.Provider value={push}>

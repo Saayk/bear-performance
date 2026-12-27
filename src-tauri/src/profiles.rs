@@ -34,14 +34,14 @@ pub struct Profile {
     pub advice: &'static [Advice],
 }
 
-const BASE: &[&str] = &["power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "network-throttling", "delivery-optimization", "background-apps"];
+const BASE: &[&str] = &["power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps"];
 const COMPETITIVE: &[&str] = &[
-    "power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "network-throttling", "delivery-optimization", "background-apps", "mmcss-games", "nagle",
-    "nic-power", "timer-resolution", "core-parking", "usb-pcie", "telemetry", "widgets-off",
+    "power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps", "mmcss-games",
+    "usb-pcie", "telemetry", "widgets-off",
 ];
-const LIGHT: &[&str] = &["game-mode", "game-dvr", "windowed-flip", "foreground-boost", "network-throttling", "delivery-optimization", "background-apps", "widgets-off"];
-const CPU_BOUND: &[&str] = &["power-plan", "game-mode", "game-dvr", "windowed-flip", "foreground-boost", "mmcss-games", "timer-resolution", "core-parking", "usb-pcie", "background-apps", "widgets-off", "network-throttling"];
-const GAME_OPTIONAL: &[&str] = &["hags", "fullscreen-dvr-policy", "qos-games", "mpo-off"];
+const LIGHT: &[&str] = &["game-mode", "game-dvr", "windowed-flip", "foreground-boost", "delivery-optimization", "background-apps", "widgets-off"];
+const CPU_BOUND: &[&str] = &["power-plan", "game-mode", "game-dvr", "windowed-flip", "foreground-boost", "mmcss-games", "usb-pcie", "background-apps", "widgets-off"];
+const GAME_OPTIONAL: &[&str] = &["hags", "nic-power", "timer-resolution", "core-parking", "fullscreen-dvr-policy", "qos-games", "mpo-off"];
 
 pub const PROFILES: &[Profile] = &[
     // ---------------------------------------------------------------- general
@@ -53,25 +53,25 @@ pub const PROFILES: &[Profile] = &[
     },
     Profile {
         id: "competitivo", kind: "general", name: "Competitivo / Competitive",
-        es: "Para shooters y juegos online: lo del perfil Seguro más planificación de CPU para el juego, red sin frenos, adaptador sin ahorro de energía y núcleos siempre despiertos. Busca latencia baja y mínimos de FPS estables.",
-        en: "For shooters and online games: everything in Safe plus CPU scheduling for the game, unthrottled network, no adapter power saving and cores always awake. Aims for low latency and steady FPS lows.",
+        es: "Para shooters y juegos online: lo del perfil Seguro más planificación de CPU para el juego y menos procesos de fondo. Busca latencia baja y mínimos de FPS estables.",
+        en: "For shooters and online games: everything in Safe plus CPU scheduling for the game and fewer background processes. Aims for low latency and steady FPS lows.",
         tweaks: COMPETITIVE, optional: GAME_OPTIONAL, exes: &[], advice: &[],
     },
     Profile {
         id: "maximo", kind: "general", name: "Máximo / Maximum",
-        es: "Para PC modestos o con poca RAM: todo lo competitivo más quitar efectos visuales, servicios de segundo plano, Superfetch y Edge precargado. Más FPS a costa de un Windows más simple.",
-        en: "For modest or low-RAM PCs: everything in Competitive plus visual effects, background services, Superfetch and Edge preloading off. More FPS at the cost of a plainer Windows.",
+        es: "Para PC modestos o con poca RAM: todo lo competitivo más quitar efectos visuales, el indexador de búsqueda y Edge precargado. Más FPS a costa de un Windows más simple.",
+        en: "For modest or low-RAM PCs: everything in Competitive plus visual effects, the search indexer and Edge preloading off. More FPS at the cost of a plainer Windows.",
         tweaks: &[
-            "power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "network-throttling", "delivery-optimization", "background-apps", "mmcss-games", "nagle",
-            "nic-power", "timer-resolution", "core-parking", "usb-pcie", "telemetry", "widgets-off", "visual-effects", "transparency-off", "edge-background-off", "sysmain", "search-indexer", "power-throttling",
+            "power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps", "mmcss-games",
+            "usb-pcie", "telemetry", "widgets-off", "visual-effects", "transparency-off", "edge-background-off", "search-indexer",
         ],
-        optional: &["memory-integrity-off", "search-indexer-off", "xbox-services", "hags", "mpo-off"], exes: &[], advice: &[],
+        optional: &["sysmain", "power-throttling", "core-parking", "timer-resolution", "memory-integrity-off", "search-indexer-off", "xbox-services", "hags", "mpo-off"], exes: &[], advice: &[],
     },
     Profile {
         id: "portatil", kind: "general", name: "Portátil / Laptop",
-        es: "Para portátiles: plan «Alto rendimiento» (no «Máximo»), núcleos, USB y PCIe solo con el cargador puesto, y sin tocar el estrangulamiento de energía ni el temporizador, para no gastar batería ni calentar de más. Juega enchufado.",
-        en: "For laptops: \"High performance\" plan (not \"Ultimate\"), cores, USB and PCIe only when plugged in, and power throttling and the timer left alone, so battery and heat are not wasted. Play plugged in.",
-        tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "network-throttling", "delivery-optimization", "background-apps", "core-parking", "usb-pcie", "widgets-off", "edge-background-off"],
+        es: "Para portátiles: plan «Alto rendimiento» (no «Máximo»), USB y PCIe solo con el cargador puesto, y sin tocar el estrangulamiento de energía ni el temporizador, para no gastar batería ni calentar de más. Juega enchufado.",
+        en: "For laptops: \"High performance\" plan (not \"Ultimate\"), USB and PCIe only when plugged in, and power throttling and the timer left alone, so battery and heat are not wasted. Play plugged in.",
+        tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps", "usb-pcie", "widgets-off", "edge-background-off"],
         optional: &["nic-power", "visual-effects", "transparency-off", "mmcss-games"], exes: &[], advice: &[],
     },
     // ---------------------------------------------------------------- games

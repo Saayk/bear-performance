@@ -89,7 +89,7 @@ extern "system" {
 }
 
 pub const PRIORITY_NORMAL: u32 = 0x20;
-pub const PRIORITY_HIGH: u32 = 0x80;
+pub const PRIORITY_ABOVE_NORMAL: u32 = 0x8000;
 pub const PRIORITY_BELOW_NORMAL: u32 = 0x4000;
 const PROCESS_SET_INFORMATION: u32 = 0x0200;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
@@ -537,6 +537,22 @@ pub fn place_topmost(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
 
 pub fn hide_window(hwnd: isize) {
     unsafe { SetWindowPos(hwnd as HANDLE, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER) };
+}
+
+/// Is a full-screen program (a game, most likely) in front right now?
+pub fn fullscreen_app_in_front() -> bool {
+    foreground().is_some_and(|f| f.fullscreen && !f.shell && f.pid != std::process::id())
+}
+
+/// A plain Windows message, for errors that happen before (or instead of) our own window.
+pub fn message_box(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: HANDLE, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    }
+    const MB_ICONERROR_FOREGROUND: u32 = 0x10 | 0x1_0000;
+    let (text, caption) = (wide(text), wide("Bear Performance"));
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_ICONERROR_FOREGROUND) };
 }
 
 /// Opens a program or a link (steam://…) as the signed-in user, not as administrator: Explorer

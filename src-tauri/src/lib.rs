@@ -106,11 +106,14 @@ impl App {
         dialog.blocking_show()
     }
 
-    /// Per-game registry changes for this PC's settings (QoS marks are opt-in; anti-cheat games get no
-    /// registry priority entry).
+    /// Per-game registry changes for this PC's settings (QoS marks are opt-in).
     fn game_ops(&self, path: &str) -> Vec<Value> {
-        let exe = path.rsplit('\\').next().unwrap_or(path);
-        catalog::game_ops(path, self.prefs()["gameDscp"] == true, !catalog::anti_cheat(exe))
+        catalog::game_ops(path, self.prefs()["gameDscp"] == true)
+    }
+
+    /// Is the user playing (with or without Game Boost)?
+    fn playing(&self) -> bool {
+        self.boost.view()["session"].is_object() || native::fullscreen_app_in_front()
     }
 
     fn boost_options(&self, extra: Option<String>) -> Options {
@@ -122,8 +125,8 @@ impl App {
             priority: p["boostPriority"] != false,
             lower_background: p["boostBackground"] != false,
             timer: p["boostTimer"] != false,
-            standby: p["boostStandby"] != false,
-            plan: p["boostPlan"] != false,
+            standby: p["boostStandby"] == true,
+            plan: p["boostPlan"] != false && !catalog::needs_balanced_plan(&monitor::cpu_model().unwrap_or_default()),
             timer_res: p["boostTimerMs"].as_u64().unwrap_or(5000) as u32,
             free_mb: p["boostFreeMb"].as_u64().unwrap_or(1024),
             services: p["boostServices"] != false,
@@ -167,9 +170,7 @@ impl App {
             self.updating.store(false, Ordering::SeqCst);
             return false;
         }
-        self.boost.stop();
-        fps::stop();
-        self.handle.exit(0);
+        quit(&self.handle);
         true
     }
 
@@ -211,10 +212,18 @@ fn set_task(on: bool) -> Res<()> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let command = format!("\"{}\" --hidden", exe.display());
         sys::run(&schtasks(), &["/Create", "/TN", TASK, "/TR", &command, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"], Duration::from_secs(15))?;
+        fix_task();
     } else {
         sys::exec(&schtasks(), &["/Delete", "/TN", TASK, "/F"], Duration::from_secs(15));
     }
     Ok(())
+}
+
+/// Windows' defaults for a new task do not start it on battery, end it when the charger is unplugged and
+/// kill it after three days: the app "closed by itself" on laptops.
+fn fix_task() {
+    let script = format!("Set-ScheduledTask -TaskName {} -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null; ConvertTo-Json $true", sys::quote(TASK));
+    let _ = sys::ps(&script, 30);
 }
 
 /// A "start with Windows" task left by the Electron versions becomes ours.
@@ -363,6 +372,81 @@ async fn restore_all(app: S<'_>) -> Res<Value> {
             return Ok(Value::Bool(false));
         }
         Ok(a.engine.restore_all())
+    })
+    .await
+}
+
+/// Undoes what older versions applied and this one no longer recommends. Games are set up again with the
+/// current, harmless settings.
+#[tauri::command]
+async fn fix_old_changes(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        let ids = a.engine.to_review();
+        if !a.confirm(
+            "Se devolverán a su valor anterior los ajustes de versiones antiguas que pueden empeorar tu internet, tus FPS o tu seguridad. Lo demás se queda como está.",
+            "Settings from older versions that can worsen your internet, FPS or security will go back to their previous values. Everything else stays.",
+        ) {
+            return Ok(Value::Bool(false));
+        }
+        let mut failed = Vec::new();
+        for id in &ids {
+            if let Err(error) = a.engine.restore(id) {
+                failed.push(json!({ "id": id, "error": error }));
+            } else if let Some(path) = id.strip_prefix("game:") {
+                let _ = a.engine.apply_custom(id, &a.game_ops(path), "none");
+            }
+        }
+        if failed.is_empty() {
+            a.engine.remember("reviewed", Some("1"));
+        }
+        Ok(json!({ "restored": ids.len() - failed.len(), "failed": failed }))
+    })
+    .await
+}
+
+/// "Keep them": the user chose those settings on purpose.
+#[tauri::command]
+fn keep_old_changes(app: S) {
+    app.engine.remember("reviewed", Some("1"));
+}
+
+/// Puts every network setting back as it was before Bear Performance (optimizations, DNS and per-game
+/// priority marks) and clears the DNS cache.
+#[tauri::command]
+async fn repair_network(app: S<'_>) -> Res<Value> {
+    let a = app.inner().clone();
+    blocking(move || {
+        if !a.confirm(
+            "Se desharán todos los cambios de red de Bear Performance (ajustes, DNS y prioridad por juego) y se vaciará la caché de DNS.",
+            "Every network change Bear Performance made (settings, DNS and per-game priority) will be undone and the DNS cache cleared.",
+        ) {
+            return Ok(Value::Bool(false));
+        }
+        let network: Vec<&str> = catalog::tweaks().iter().filter(|t| t.group == "network").map(|t| t.id).collect();
+        let mut p = a.preferences_view();
+        if p["gameDscp"] == true {
+            p["gameDscp"] = json!(false);
+            store::save_preferences(&a.db, &p)?;
+        }
+        let (mut restored, mut failed) = (0, Vec::new());
+        for change in a.engine.changes() {
+            let marked = change.id.starts_with("game:") && change.ops.iter().any(|o| o["op"]["key"].as_str().unwrap_or("").contains("\\QoS\\"));
+            if !(marked || change.id == "dns" || network.contains(&change.id.as_str())) {
+                continue;
+            }
+            match a.engine.restore(&change.id) {
+                Ok(_) => {
+                    restored += 1;
+                    if let Some(path) = change.id.strip_prefix("game:") {
+                        let _ = a.engine.apply_custom(&change.id, &a.game_ops(path), "none");
+                    }
+                }
+                Err(error) => failed.push(json!({ "id": change.id, "error": error })),
+            }
+        }
+        sys::exec(&sys::system32().join("ipconfig.exe"), &["/flushdns"], Duration::from_secs(15));
+        Ok(json!({ "restored": restored, "failed": failed, "prefs": a.preferences_view() }))
     })
     .await
 }
@@ -538,7 +622,10 @@ async fn dns_apply(app: S<'_>, id: String) -> Res<Value> {
         ) {
             return Ok(Value::Bool(false));
         }
-        let _ = a.engine.restore("dns");
+        if !network::answers(resolver.servers[0]) {
+            return Err("dns-unreachable".into());
+        }
+        a.engine.restore("dns")?;
         let ops = network::dns_ops(&resolver.servers)?;
         a.engine.apply_custom("dns", &ops, "none").map(Value::Bool)
     })
@@ -617,7 +704,7 @@ fn relaunch_admin(app: S) -> Res<()> {
         return Err("already-admin".into());
     }
     if native::relaunch_elevated(std::process::id()) {
-        app.handle.exit(0);
+        quit(&app.handle);
         Ok(())
     } else {
         Err("elevation-declined".into())
@@ -627,7 +714,7 @@ fn relaunch_admin(app: S) -> Res<()> {
 /// Exits completely (Game Boost, the crosshair and the FPS session end with it).
 #[tauri::command]
 fn quit_app(app: S) {
-    app.handle.exit(0);
+    quit(&app.handle);
 }
 
 /// "Turn off and exit": Game Boost, the crosshair, the FPS session and start-with-Windows go off and
@@ -650,14 +737,17 @@ async fn shutdown_app(app: S<'_>, restore: bool) -> Res<Value> {
         }
         let _ = store::save_preferences(&a.db, &p);
         a.boost.stop();
-        fps::stop();
         if !cfg!(debug_assertions) {
             let _ = set_task(false);
         }
         if restore {
-            a.engine.restore_all();
+            let failed = a.engine.restore_all()["failed"].as_array().map_or(0, Vec::len);
+            if failed > 0 {
+                // Never close pretending everything went back.
+                return Ok(json!({ "failed": failed }));
+            }
         }
-        a.handle.exit(0);
+        quit(&a.handle);
         Ok(Value::Bool(true))
     })
     .await
@@ -890,56 +980,25 @@ async fn detect_games(app: S<'_>) -> Res<Value> {
     .await
 }
 
-/// Quick start: "extreme" mode and everything for this game, then the game opens.
-/// 1. Every Windows optimization not applied yet (the Extreme profile), after one native
-///    confirmation that lists them; each one stays restorable from Restore.
-/// 2. This game's own optimizations (GPU, fullscreen optimizations, priority, DSCP 46).
-/// 3. Game Boost on with every option, so it takes over the moment the game appears.
-/// 4. Standby memory purged, then the game starts through its launcher as the signed-in user.
+/// Quick start: this game's own settings (dedicated GPU), Game Boost on, and the game opens through its
+/// launcher as the signed-in user. Windows' own settings are only changed from the main button: up to
+/// 0.5.3 this applied the whole catalog, risky settings included, to everybody.
 #[tauri::command]
 async fn quick_play(app: S<'_>, path: String) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
         let game = store::games(&a.db).into_iter().find(|g| g.path == path).ok_or("unknown-game")?;
-        let english = a.english();
-        let pending: Vec<(String, String)> = a.engine.status()["tweaks"]
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter(|r| r["state"] == "off")
-                    .map(|r| (r["id"].as_str().unwrap_or("").to_string(), r[if english { "en" } else { "es" }][0].as_str().unwrap_or("").to_string()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut report = json!({ "applied": [], "failed": [], "reboot": "none" });
-        if !pending.is_empty() {
-            let names: Vec<String> = pending.iter().map(|(_, n)| format!("• {n}")).collect();
-            if !a.confirm(
-                &format!("Inicio rápido activa el modo extremo antes de abrir {}. Se aplicarán estas optimizaciones (todas se pueden deshacer desde Restaurar):\n\n{}\n\nDespués: optimización del juego, Game Boost con todo activado y RAM liberada.", game.name, names.join("\n")),
-                &format!("Quick start turns on extreme mode before opening {}. These optimizations will be applied (each can be undone from Restore):\n\n{}\n\nThen: the game's own optimizations, Game Boost with everything on and RAM freed.", game.name, names.join("\n")),
-            ) {
-                return Ok(Value::Bool(false));
-            }
-            if a.prefs()["restorePoint"] == true {
-                restore_point();
-            }
-            let ids: Vec<String> = pending.into_iter().map(|(id, _)| id).collect();
-            report = a.engine.apply(&ids);
-        }
         let id = format!("game:{}", game.path);
         if !a.engine.is_applied(&id) {
             let _ = a.engine.apply_custom(&id, &a.game_ops(&game.path), "none");
         }
         // preferences_view carries "startup" (read from the scheduled task, never stored), which validation needs.
         let mut p = a.preferences_view();
-        for key in ["boost", "boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices"] {
-            p[key] = json!(true);
+        if p["boost"] != true {
+            p["boost"] = json!(true);
+            store::save_preferences(&a.db, &p)?;
         }
-        p["boostTimerMs"] = json!(5000);
-        store::save_preferences(&a.db, &p)?;
-        a.boost.stop();
         a.sync_boost();
-        native::purge_standby();
         let launched = match games::launch_command(&game.path, game.launch.as_deref()) {
             Some((target, None)) => native::open_as_user(&target),
             Some((client, Some(args))) => native::open_with(&client, &args),
@@ -950,7 +1009,6 @@ async fn quick_play(app: S<'_>, path: String) -> Res<Value> {
         }
         let mut view = a.games_view();
         view["launched"] = json!(launched);
-        view["report"] = report;
         view["prefs"] = a.preferences_view();
         Ok(view)
     })
@@ -1015,6 +1073,45 @@ async fn remove_game(app: S<'_>, path: String) -> Res<Value> {
 
 // --- window, tray, lifecycle ----------------------------------------------------------------------
 
+/// Set once the app is closing; a copy opened meanwhile asks for REOPEN instead of getting nothing.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+static REOPEN: AtomicBool = AtomicBool::new(false);
+
+/// The only way out: the windows go at once and the process always ends. Putting Game Boost back takes a
+/// moment; if Windows does not answer (a stuck service, a dialog), the process ends anyway after 8 s and
+/// `Boost::recover` finishes the job at the next start.
+fn quit(handle: &AppHandle) {
+    if CLOSING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(8));
+        end_process();
+    });
+    for (_, window) in handle.webview_windows() {
+        let _ = window.hide();
+    }
+    handle.exit(0);
+}
+
+fn end_process() -> ! {
+    if REOPEN.swap(false, Ordering::SeqCst) {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).args(["--wait-pid", &std::process::id().to_string()]).spawn();
+        }
+    }
+    std::process::exit(0)
+}
+
+/// The app was opened while a copy is already running.
+fn opened_again(handle: &AppHandle) {
+    if CLOSING.load(Ordering::SeqCst) {
+        REOPEN.store(true, Ordering::SeqCst);
+    } else {
+        show_main(handle);
+    }
+}
+
 fn show_main(handle: &AppHandle) {
     if let Some(w) = handle.get_webview_window("main") {
         let _ = w.unminimize();
@@ -1045,7 +1142,7 @@ fn build_tray(handle: &AppHandle, prefs: &Value) -> tauri::Result<TrayIcon> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
-            "quit" => app.exit(0),
+            "quit" => quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -1071,7 +1168,9 @@ fn update_loop(a: App) {
         loop {
             if a.prefs()["autoUpdate"] == true {
                 let due = last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(6 * 3600));
-                if due && a.update.lock().unwrap().is_none() {
+                let playing = a.playing();
+                // Never download while playing: it takes the bandwidth away from the game.
+                if due && !playing && a.update.lock().unwrap().is_none() {
                     last_check = Some(std::time::Instant::now());
                     if let Ok((version, path)) = updates::download(env!("CARGO_PKG_VERSION")) {
                         a.notify(&format!("Bear Performance {version} listo para instalar."), &format!("Bear Performance {version} is ready to install."));
@@ -1079,7 +1178,6 @@ fn update_loop(a: App) {
                     }
                 }
                 let hidden = a.handle.get_webview_window("main").is_none_or(|w| !w.is_visible().unwrap_or(false));
-                let playing = a.boost.view()["session"].is_object();
                 if hidden && !playing && a.update.lock().unwrap().is_some() {
                     a.install_pending(true);
                 }
@@ -1124,6 +1222,10 @@ fn background_start(a: App) {
         if !cfg!(debug_assertions) {
             let exists = task_exists(TASK) || migrate_tasks();
             a.startup.store(exists, Ordering::SeqCst);
+            if exists && a.admin && a.engine.recall("task-fixed").is_none() {
+                fix_task();
+                a.engine.remember("task-fixed", Some("1"));
+            }
         }
         a.boost.recover();
         a.sync_boost();
@@ -1159,6 +1261,25 @@ fn cleanup(restore: bool) {
 
 static TRAY_HINT: AtomicBool = AtomicBool::new(false);
 
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+/// Writes every crash to a file and, when the app dies before its window exists, says so: without this it
+/// just did not open and nobody could tell why.
+fn report_crashes() {
+    std::panic::set_hook(Box::new(|info| {
+        let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("com.bearclient.performance");
+        let file = dir.join("crash.log");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+            use std::io::Write;
+            let _ = writeln!(log, "{} v{} {info}", store::now_iso(), env!("CARGO_PKG_VERSION"));
+        }
+        if !STARTED.swap(true, Ordering::SeqCst) {
+            native::message_box(&format!("Bear Performance no pudo abrirse. Suele arreglarse instalando «Microsoft Edge WebView2 Runtime» desde la web de Microsoft.\nBear Performance could not start. Installing \"Microsoft Edge WebView2 Runtime\" from Microsoft usually fixes it.\n\nDetalles / Details: {}", file.display()));
+        }
+    }));
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -1176,8 +1297,9 @@ pub fn run() {
         return;
     }
     let hidden = has("--hidden");
+    report_crashes();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| opened_again(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
@@ -1185,6 +1307,14 @@ pub fn run() {
             let dir = handle.path().app_data_dir()?;
             let db = store::open(&dir);
             let engine = Engine::new(db.clone());
+            if engine.recall("standby-retired").is_none() {
+                store::retire_standby_purge(&db);
+                engine.remember("standby-retired", Some("1"));
+            }
+            if engine.changes().is_empty() {
+                // Nothing from older versions: whatever is applied from now on is the user's own choice.
+                engine.remember("reviewed", Some("1"));
+            }
             let notify_handle = handle.clone();
             let notify_db = db.clone();
             let boost = Arc::new(Boost::new(
@@ -1215,7 +1345,8 @@ pub fn run() {
                 effects: Arc::new(AtomicBool::new(effects && native::windows_build() >= 22000)),
             };
             let prefs = state.prefs();
-            build_tray(&handle, &prefs)?;
+            // No tray icon (Explorer restarting, for one) is no reason not to open.
+            let tray = build_tray(&handle, &prefs).is_ok();
             app.manage(state.clone());
             background_start(state.clone());
             spot_loop(state.clone());
@@ -1223,9 +1354,17 @@ pub fn run() {
             if !cfg!(debug_assertions) {
                 update_loop(state);
             }
-            if !(hidden && prefs["tray"] == true) {
+            if !hidden {
                 show_main(&handle);
+            } else if !(tray && prefs["tray"] == true) {
+                // Started with Windows and no tray to live in: minimized on the taskbar, not in your face.
+                if let Some(w) = handle.get_webview_window("main") {
+                    // Minimizing alone leaves a hidden window hidden: no taskbar button and no way to close it.
+                    let _ = w.minimize();
+                    let _ = w.show();
+                }
             }
+            STARTED.store(true, Ordering::SeqCst);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1242,7 +1381,7 @@ pub fn run() {
                     }
                 } else {
                     // The crosshair overlay is a window too: closing the main one ends the app.
-                    window.app_handle().exit(0);
+                    quit(window.app_handle());
                 }
             }
         })
@@ -1251,15 +1390,16 @@ pub fn run() {
             tweaks, apply_tweaks, restore_tweak, restore_all, clean_scan, clean, startup_list, startup_toggle,
             gateway, dns_benchmark, dns_apply, memory, purge_standby, games_list, add_game, detect_games,
             optimize_game, optimize_all_games, quick_play, crosshair_config, restore_game, remove_game, check_update, install_update,
-            update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear, relaunch_admin, quit_app, shutdown_app, add_game_folder, add_game_paths, running_apps, analyze_pc, pc_profile, profiles_list, apply_profile, restore_profile, open_source
+            update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear, relaunch_admin, quit_app, shutdown_app, add_game_folder, add_game_paths, running_apps, analyze_pc, pc_profile, profiles_list, apply_profile, restore_profile, open_source,
+            fix_old_changes, keep_old_changes, repair_network
         ])
         .build(tauri::generate_context!())
         .expect("Bear Performance failed to start")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
                 if let Some(app) = handle.try_state::<App>() {
-                    app.boost.stop();
                     fps::stop();
+                    app.boost.stop();
                     // A downloaded update goes in when the user quits.
                     if app.prefs()["autoUpdate"] == true && !app.updating.load(Ordering::SeqCst) {
                         if let Some((version, path)) = app.update.lock().unwrap().clone() {
@@ -1267,6 +1407,7 @@ pub fn run() {
                         }
                     }
                 }
+                end_process();
             }
         });
 }

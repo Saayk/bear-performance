@@ -24,7 +24,7 @@ export default function Memory() {
 
   return (
     <div className="page">
-      <PageHead title={t('Memoria', 'Memory')} text={t('Windows guarda en «memoria en espera» archivos que ya no usa por si los vuelve a necesitar. En juegos largos puede dejar poca RAM libre y provocar tirones.', 'Windows keeps files it no longer uses in "standby memory" in case it needs them again. In long sessions that can leave little free RAM and cause stutter.')}>
+      <PageHead title={t('Memoria', 'Memory')} text={t('La memoria «en espera» es una caché: Windows la libera al instante si un juego la pide. Que haya poca «libre» es normal.', '"Standby" memory is a cache: Windows frees it at once when a game asks. Having little "free" memory is normal.')}>
         <button className="btn ghost" onClick={reload}><Icon name="refresh" />{t('Actualizar', 'Refresh')}</button>
       </PageHead>
       <div className="card">
@@ -50,7 +50,7 @@ export default function Memory() {
       <div className="card spread">
         <div>
           <h3>{t('Vaciar memoria en espera', 'Purge standby memory')}</h3>
-          <p className="sub">{t('Lo mismo que ISLC o RAMMap. Es seguro: Windows vuelve a leer del disco lo que necesite. Game Boost puede hacerlo solo durante las partidas.', 'Same as ISLC or RAMMap. It is safe: Windows reads back from disk whatever it needs. Game Boost can do it on its own during matches.')}</p>
+          <p className="sub">{t('Casi nunca hace falta. Úsalo solo si un juego tironea tras muchas horas; no lo hagas en plena partida.', 'Hardly ever needed. Use it only if a game stutters after many hours, and not in the middle of a match.')}</p>
         </div>
         <button className="btn primary" disabled={busy || !data} onClick={purge}>{busy ? <Spinner /> : <Icon name="memory" />}{t('Vaciar ahora', 'Purge now')}</button>
       </div>

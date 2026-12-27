@@ -31,10 +31,11 @@ pub fn touch() {
     }
 }
 
-/// True when a sample is worth taking: the page asked in the last 10 s and no game is in front.
+/// True when a sample is worth taking: the page asked in the last 10 s and our window is the one in
+/// front (a windowed game counts as a game too).
 pub fn wanted() -> bool {
     let asked = LAST_ASK.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() < Duration::from_secs(10));
-    asked && !native::foreground().is_some_and(|f| f.fullscreen && !f.shell && f.pid != std::process::id())
+    asked && native::foreground_pid() == Some(std::process::id())
 }
 
 fn live_state() -> &'static Mutex<Live> {
@@ -155,7 +156,7 @@ pub fn read(name: &str) -> Res<Value> {
     sys::ps(&format!("ConvertTo-Json -Compress -Depth 4 -InputObject @({q})"), 60)
 }
 
-fn cpu_model() -> Option<String> {
+pub fn cpu_model() -> Option<String> {
     let v = sys::reg::get("HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").ok()?;
     v["value"].as_str().map(|s| s.trim().to_string())
 }

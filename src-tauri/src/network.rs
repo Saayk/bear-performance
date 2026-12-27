@@ -37,12 +37,13 @@ pub fn probe_gateway() -> Res<Value> {
     )
 }
 
-/// Adapters carrying the default route, with their current IPv4 DNS.
+/// Adapters carrying the default route, with their current IPv4 DNS. VPN tunnels (PPP, WireGuard and
+/// other virtual types) are left out: a public DNS there breaks the VPN.
 fn active_adapters() -> Vec<Value> {
     let rows = sys::ps(
         r#"
     $idx = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.NextHop -ne '0.0.0.0' } | ForEach-Object { $_.InterfaceIndex }) | Select-Object -Unique
-    $out = foreach ($a in Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $idx -contains $_.ifIndex }) {
+    $out = foreach ($a in Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $idx -contains $_.ifIndex -and @(23, 53, 131) -notcontains [int]$_.InterfaceType }) {
       $dns = (Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses
       @{ index = $a.ifIndex; guid = [string]$a.InterfaceGuid; name = $a.Name; dns = @($dns) }
     }
@@ -110,6 +111,16 @@ pub fn benchmark_dns() -> Res<Value> {
         .map(|r| r["id"].clone());
     let adapters_view: Vec<Value> = adapters.iter().map(|a| json!({ "name": a["name"], "dns": a["dns"] })).collect();
     Ok(json!({ "rows": rows, "best": best, "current": current, "adapters": adapters_view }))
+}
+
+/// Does this DNS server answer from here? Some providers and networks (hotels, schools, a few ISPs) block
+/// public DNS: switching to one there leaves the PC without internet.
+pub fn answers(server: &str) -> bool {
+    let script = format!(
+        "$ok = 0; $bad = 0; foreach ($d in 'google.com','microsoft.com','cloudflare.com') {{ try {{ [void](Resolve-DnsName -Name $d -Server {} -Type A -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction Stop); $ok++ }} catch {{ $bad++; if ($bad -ge 2) {{ break }} }} }}; ConvertTo-Json ($ok -ge 2)",
+        sys::quote(server)
+    );
+    sys::ps(&script, 40).ok() == Some(Value::Bool(true))
 }
 
 /// One engine "dns" op per active adapter.

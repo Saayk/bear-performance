@@ -1,11 +1,12 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 import { useState } from 'react'
 import { call } from '../api.js'
-import { Icon, PageHead, Spinner, errorText, useCommand, useT, useToast } from '../ui.jsx'
+import { Icon, PageHead, Spinner, errorText, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
 export default function Network() {
   const t = useT()
   const toast = useToast()
+  const { savePrefs } = useApp()
   const gateway = useCommand('gateway')
   const [bench, setBench] = useState()
   const [busy, setBusy] = useState('')
@@ -24,7 +25,20 @@ export default function Network() {
     setBusy(id)
     try {
       const ok = await call('dns_apply', { id })
-      if (ok !== false) toast(t('DNS cambiados. Puedes volver a los anteriores desde Restauración.', 'DNS changed. You can go back from Restore.'), 'ok')
+      if (ok !== false) toast(t('DNS cambiados. Puedes volver a los anteriores desde Restaurar.', 'DNS changed. You can go back from Restore.'), 'ok')
+    } catch (e) { toast(errorText(e, t), 'bad') } finally { setBusy('') }
+  }
+
+  async function repair() {
+    setBusy('repair')
+    try {
+      const r = await call('repair_network')
+      if (r === false) return
+      savePrefs(r.prefs)
+      if (r.failed.length) toast(t(`${r.failed.length} cambios de red no se pudieron deshacer. Míralos en Restaurar.`, `${r.failed.length} network changes could not be undone. See them in Restore.`), 'bad')
+      else toast(r.restored ? t('Red como estaba antes. Reinicia el PC para terminar.', 'Network back to how it was. Restart the PC to finish.') : t('Bear Performance no tenía cambios de red. Caché de DNS vaciada.', 'Bear Performance had no network changes. DNS cache cleared.'), 'ok')
+      setBench(undefined)
+      gateway.reload()
     } catch (e) { toast(errorText(e, t), 'bad') } finally { setBusy('') }
   }
 
@@ -33,7 +47,15 @@ export default function Network() {
 
   return (
     <div className="page">
-      <PageHead title={t('Red', 'Network')} text={t('Latencia con tu router y los DNS más rápidos desde tu conexión. Esto mide cómo se conectan juegos, launchers y webs, no el ping dentro de la partida.', 'Latency to your router and the fastest DNS from your connection. This measures how games, launchers and sites connect, not in-match ping.')} />
+      <PageHead title="Internet" />
+
+      <div className="card spread">
+        <div>
+          <h3>{t('¿Te va mal el internet?', 'Internet not working well?')}</h3>
+          <p className="sub">{t('Deshace todo lo que Bear Performance cambió en tu red y vacía la caché de DNS.', 'Undoes everything Bear Performance changed in your network and clears the DNS cache.')}</p>
+        </div>
+        <button className="btn" disabled={!!busy} onClick={repair}>{busy === 'repair' ? <Spinner /> : <Icon name="undo" />}{t('Reparar internet', 'Repair internet')}</button>
+      </div>
 
       <div className="grid four">
         <div className="card metric"><span className="label">{t('Router', 'Router')}</span><div className="num" style={{ fontSize: 20 }}>{gateway.loading ? '…' : gateway.data?.gateway ?? '—'}</div></div>
@@ -46,7 +68,7 @@ export default function Network() {
         <div className="card-head">
           <div>
             <h3>{t('DNS más rápido', 'Fastest DNS')}</h3>
-            <p className="sub">{t('Mide 20 consultas a webs populares en cada servidor y ordena por la mediana.', 'Runs 20 lookups of popular sites on each server and ranks by the median.')}</p>
+            <p className="sub">{t('Abre antes las webs y los launchers. No cambia el ping dentro de la partida.', 'Sites and launchers open sooner. It does not change in-match ping.')}</p>
           </div>
           <div className="row">
             <button className="btn ghost" onClick={gateway.reload}><Icon name="refresh" />{t('Medir router', 'Test router')}</button>
