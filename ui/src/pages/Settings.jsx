@@ -77,7 +77,7 @@ export default function Settings() {
 
   return (
     <div className="page">
-      <PageHead title={t('Ajustes', 'Settings')} />
+      <PageHead />
       <div className="card">
         <div className="settings-row">
           <div><strong>{t('Idioma', 'Language')}</strong></div>

@@ -455,7 +455,8 @@ pub mod power {
 
     /// (ac, dc) indexes: the last two hex values of `powercfg /q` (labels are localized).
     pub fn get_setting(scheme: &str, sub: &str, setting: &str) -> Option<(u64, u64)> {
-        let out = exec(&powercfg(), &["/q", scheme, sub, setting], T);
+        // "/qh" also answers for the settings Windows hides (turbo, parked cores); "/q" says nothing about them.
+        let out = exec(&powercfg(), &["/qh", scheme, sub, setting], T);
         if out.code != 0 {
             return None;
         }

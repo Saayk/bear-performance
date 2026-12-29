@@ -262,7 +262,8 @@ pub fn live() -> Value {
     let own = std::process::id();
     let apps: Vec<Value> = rates
         .into_iter()
-        .filter(|(pid, _)| *pid != own && names.contains_key(pid))
+        // This window is painted by msedgewebview2, which is never a game.
+        .filter(|(pid, _)| *pid != own && names.get(pid).is_some_and(|n| !n.eq_ignore_ascii_case("msedgewebview2.exe")))
         .map(|(pid, fps)| {
             let exe = names.get(&pid).cloned().unwrap_or_default();
             json!({ "pid": pid, "exe": exe, "name": exe.trim_end_matches(".exe").trim_end_matches(".EXE"), "fps": fps, "foreground": front == Some(pid) })

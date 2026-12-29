@@ -1,9 +1,8 @@
 //! Bear Performance — by Bear Client · developed by Saayk · MIT License
 //!
 //! Optimization profiles. A profile is a named set of catalog optimizations (everything undoable
-//! from Restore) plus, for games, written advice about the in-game settings that Bear Performance
-//! does not touch itself (it never edits a game's own configuration). Every advice line names the
-//! guide it comes from. Profiles only ever add performance: none lowers a setting below what
+//! from Restore) plus, for games, written advice about the in-game settings (the ones the app can
+//! change by itself are in `gameconfig`). Every advice line names the guide it comes from. Profiles only ever add performance: none lowers a setting below what
 //! Windows ships.
 //!
 //! Anti-cheat games (Valorant, Fortnite, Apex, Call of Duty, Overwatch, Siege, Rust, LoL) get the
@@ -73,6 +72,56 @@ pub const PROFILES: &[Profile] = &[
         en: "For laptops: \"High performance\" plan (not \"Ultimate\"), USB and PCIe only when plugged in, and power throttling and the timer left alone, so battery and heat are not wasted. Play plugged in.",
         tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps", "usb-pcie", "widgets-off", "edge-background-off"],
         optional: &["nic-power", "visual-effects", "transparency-off", "mmcss-games"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "humilde", kind: "general", name: "PC humilde / Low-end PC",
+        es: "Para PC con poca memoria, disco duro o procesador antiguo: Windows queda lo más ligero posible y todo lo que sobra se apaga. Combínalo con Ajustes por juego.",
+        en: "For PCs with little memory, a hard drive or an old processor: Windows becomes as light as possible and everything spare is turned off. Combine it with Per-game settings.",
+        tweaks: &[
+            "power-plan", "game-mode", "game-dvr", "windowed-flip", "foreground-boost", "delivery-optimization", "background-apps", "mmcss-games", "telemetry", "widgets-off",
+            "visual-effects", "transparency-off", "edge-background-off", "search-indexer", "ads-off", "setup-nags-off", "bing-search-off", "copilot-recall-off", "activity-history-off",
+            "ntfs-last-access", "leftover-services", "error-reporting-off", "disk-sleep-off", "sticky-keys-off", "nv-shader-cache", "nv-texture-perf", "nv-threaded",
+        ],
+        optional: &["sysmain", "search-indexer-off", "print-spooler-off", "xbox-services", "nv-power-max", "fast-startup-off", "memory-integrity-off"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "galactico", kind: "general", name: "Galáctico / Galactic",
+        es: "Todo lo que sube FPS o quita tirones y no pone en riesgo tu PC. Gasta más luz y calienta más. Es la parte de Windows del Modo Galáctico.",
+        en: "Everything that raises FPS or removes stutter without putting your PC at risk. Uses more power and runs warmer. It is the Windows part of Galactic Mode.",
+        tweaks: &[
+            "power-plan", "game-mode", "game-dvr", "windowed-flip", "vrr-windowed", "mouse-precision", "foreground-boost", "delivery-optimization", "background-apps", "mmcss-games", "usb-pcie",
+            "telemetry", "widgets-off", "visual-effects", "transparency-off", "edge-background-off", "search-indexer", "ads-off", "setup-nags-off", "bing-search-off", "copilot-recall-off",
+            "ntfs-last-access", "leftover-services", "error-reporting-off", "disk-sleep-off", "wifi-power-max", "sticky-keys-off", "nv-power-max", "nv-shader-cache", "nv-low-latency", "nv-texture-perf", "nv-threaded",
+        ],
+        optional: &["sysmain", "hags", "mpo-off", "gpu-ulps", "core-parking", "timer-resolution", "power-throttling", "xbox-services", "memory-integrity-off"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "streaming", kind: "general", name: "Jugar y emitir / Play and stream",
+        es: "Para jugar mientras grabas o emites con OBS o Discord: menos procesos de fondo, pero sin dar toda la prioridad al juego, para que el vídeo no se corte.",
+        en: "For playing while recording or streaming with OBS or Discord: fewer background processes, without giving the game all the priority, so the video does not drop.",
+        tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "delivery-optimization", "background-apps", "telemetry", "widgets-off", "ads-off", "setup-nags-off", "sticky-keys-off", "edge-background-off", "no-auto-reboot", "disk-sleep-off", "nv-shader-cache"],
+        optional: &["hags", "wifi-power-max", "transparency-off", "mouse-precision"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "portatil-bateria", kind: "general", name: "Portátil con batería / Laptop on battery",
+        es: "Para jugar sin enchufe a algo ligero: quita lo que gasta de fondo y no toca el plan de energía, así la batería dura más.",
+        en: "For playing something light unplugged: removes what drains the battery in the background and leaves the power plan alone, so it lasts longer.",
+        tweaks: &["game-mode", "game-dvr", "windowed-flip", "background-apps", "delivery-optimization", "telemetry", "widgets-off", "edge-background-off", "transparency-off", "ads-off", "copilot-recall-off", "search-indexer"],
+        optional: &["visual-effects", "bing-search-off", "leftover-services"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "integrada", kind: "general", name: "Sin gráfica dedicada / No graphics card",
+        es: "Para gráficas integradas (Intel UHD, Iris, Radeon Vega). Comparten memoria y calor con el procesador: se les quita todo el trabajo del escritorio.",
+        en: "For integrated graphics (Intel UHD, Iris, Radeon Vega). They share memory and heat with the processor: all the desktop work is taken off them.",
+        tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "foreground-boost", "background-apps", "delivery-optimization", "visual-effects", "transparency-off", "widgets-off", "edge-background-off", "telemetry", "ads-off", "copilot-recall-off", "sticky-keys-off"],
+        optional: &["mpo-off", "sysmain", "search-indexer", "mmcss-games"], exes: &[], advice: &[],
+    },
+    Profile {
+        id: "imagen", kind: "general", name: "Buena imagen / Good picture",
+        es: "Para juegos de un jugador en un PC potente: fluidez sin tirones y sin renunciar a la calidad. No toca efectos ni texturas.",
+        en: "For single-player games on a powerful PC: smooth without stutter and without giving up quality. It does not touch effects or textures.",
+        tweaks: &["power-plan", "game-mode", "game-dvr", "windowed-flip", "vrr-windowed", "delivery-optimization", "background-apps", "sticky-keys-off", "ads-off", "setup-nags-off", "nv-shader-cache"],
+        optional: &["hags", "usb-pcie", "no-auto-reboot"], exes: &[], advice: &[],
     },
     // ---------------------------------------------------------------- games
     Profile {

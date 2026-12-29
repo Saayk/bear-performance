@@ -26,7 +26,7 @@ pub fn defaults() -> Value {
         "boost": false, "boostPriority": true, "boostBackground": true, "boostTimer": true, "boostStandby": false, "boostPlan": true,
         "autoClean": false, "restorePoint": true,
         "transparency": true, "autoUpdate": true, "boostServices": true, "boostTimerMs": 5000, "boostFreeMb": 1024, "onboarded": false,
-        "autoDetect": true, "gameDscp": false,
+        "autoDetect": true, "gameDscp": false, "boostClose": [],
         "crosshair": false, "crosshairStyle": "cross-gap", "crosshairColor": "#00ff66", "crosshairSize": 28, "crosshairThickness": 2,
         "crosshairGap": 4, "crosshairOpacity": 100, "crosshairOutline": true, "crosshairFullscreenOnly": false, "crosshairX": 0, "crosshairY": 0
     })
@@ -154,6 +154,7 @@ pub fn save_preferences(db: &Db, settings: &Value) -> Result<(), String> {
         && matches!(settings["boostFreeMb"].as_u64(), Some(512 | 1024 | 2048 | 4096))
         && BOOLEAN_SETTINGS.iter().all(|k| settings[*k].is_boolean())
         && NUMBER_SETTINGS.iter().all(|(k, lo, hi)| settings[*k].as_i64().is_some_and(|n| (*lo..=*hi).contains(&n)))
+        && settings["boostClose"].as_array().is_some_and(|a| a.len() <= 40 && a.iter().all(|x| x.as_str().is_some_and(|s| s.len() <= 40)))
         && settings["crosshairStyle"].as_str().is_some_and(|s| (1..=24).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
         && settings["crosshairColor"].as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
     if !ok {

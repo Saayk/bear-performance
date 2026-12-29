@@ -3,6 +3,33 @@ import { useEffect, useState } from 'react'
 import { call } from '../api.js'
 import { Icon, PageHead, Spinner, Switch, errorText, useApp, useCommand, useT, useToast } from '../ui.jsx'
 
+/** Programs to close when a game starts and open again when it ends. */
+function CloseApps() {
+  const t = useT()
+  const { prefs, savePrefs } = useApp()
+  const { data } = useCommand('closable_apps')
+  const [all, setAll] = useState(false)
+  const chosen = prefs.boostClose ?? []
+  const flip = (id) => savePrefs({ ...prefs, boostClose: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id] })
+  const rows = (data ?? []).filter((a) => all || a.open || chosen.includes(a.id))
+  return (
+    <div className="card">
+      <h3>{t('Cerrar apps al jugar', 'Close apps while playing')}</h3>
+      <p className="sub">{t('Marca las que quieras. Se cierran al empezar el juego y se abren otra vez al salir. Si una te pregunta por algo sin guardar, se queda abierta.', 'Tick the ones you want. They close when the game starts and open again when you exit. If one asks about unsaved work, it stays open.')}</p>
+      <div className="pick-list">
+        {rows.map((a) => (
+          <label key={a.id} className={'pick' + (chosen.includes(a.id) ? ' on' : '')}>
+            <input type="checkbox" className="check" checked={chosen.includes(a.id)} onChange={() => flip(a.id)} />
+            <span><strong>{a.name}</strong>{a.store ? t('Es de la Tienda: se cierra, pero tendrás que abrirla tú.', 'From the Store: it closes, but you will have to open it.') : a.open ? t('Abierta ahora', 'Open now') : t('Cerrada ahora', 'Closed now')}</span>
+          </label>
+        ))}
+      </div>
+      {data && !rows.length && <p className="muted small">{t('Ahora mismo no hay ninguna abierta.', 'None of them is open right now.')}</p>}
+      {!all && <button className="more" onClick={() => setAll(true)}><Icon name="chevron" />{t('Ver todas las que se pueden cerrar', 'See every one that can be closed')}</button>}
+    </div>
+  )
+}
+
 export default function Gaming() {
   const t = useT()
   const toast = useToast()
@@ -106,7 +133,7 @@ export default function Gaming() {
 
   return (
     <div className="page">
-      <PageHead title={t('Juegos', 'Games')} />
+      <PageHead />
 
       <div className="card quick">
         <div className="spread">
@@ -132,7 +159,7 @@ export default function Gaming() {
           <div>
             <h3>Game Boost</h3>
             <p className="sub" aria-live="polite">
-              {session ? t(`Jugando a ${session.game}. ${session.lowered} apps de fondo en prioridad baja.`, `Playing ${session.game}. ${session.lowered} background apps at low priority.`)
+              {session ? t(`Jugando a ${session.game}. ${session.lowered} apps de fondo en prioridad baja`, `Playing ${session.game}. ${session.lowered} background apps at low priority`) + (session.closed ? t(` y ${session.closed} cerradas.`, ` and ${session.closed} closed.`) : '.')
                 : prefs.boost ? t('Activo. Esperando a que abras un juego.', 'On. Waiting for a game to start.') : t('Apagado.', 'Off.')}
             </p>
           </div>
@@ -164,6 +191,8 @@ export default function Gaming() {
           </div>
         </div>}
       </div>
+
+      {prefs.boost && <CloseApps />}
 
       {prefs.boost && !prefs.tray && <div className="notice">{t('Game Boost funciona mientras Bear Performance está abierto: minimízalo en vez de cerrarlo.', 'Game Boost works while Bear Performance is open: minimize it instead of closing it.')}</div>}
 

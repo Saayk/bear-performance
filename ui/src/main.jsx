@@ -1,11 +1,21 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // github.com/Saayk/bear-performance · discord.gg/bearclient
-import { Component, StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Component, Fragment, StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { call, windowAction } from './api.js'
-import { AppContext, Icon, Spinner, ToastHost, errorText, useToast } from './ui.jsx'
+import { NAV, page as guide } from './guide.js'
+import { AppContext, Icon, Spinner, ToastHost, errorText, pick, useToast } from './ui.jsx'
 import Overview from './pages/Overview.jsx'
+import Galactic from './pages/Galactic.jsx'
+import GameSettings from './pages/GameSettings.jsx'
+import Gpu from './pages/Gpu.jsx'
+import Cpu from './pages/Cpu.jsx'
+import Bios from './pages/Bios.jsx'
+import Community from './pages/Community.jsx'
+import Apps from './pages/Apps.jsx'
+import Fixes from './pages/Fixes.jsx'
+import Guide from './pages/Guide.jsx'
 import Optimize from './pages/Optimize.jsx'
 import Gaming from './pages/Gaming.jsx'
 import Profiles from './pages/Profiles.jsx'
@@ -17,63 +27,88 @@ import Memory from './pages/Memory.jsx'
 import Startup from './pages/Startup.jsx'
 import Processes from './pages/Processes.jsx'
 import System from './pages/System.jsx'
-import Tools from './pages/Tools.jsx'
 import Restore from './pages/Restore.jsx'
 import Settings from './pages/Settings.jsx'
 import Welcome from './Welcome.jsx'
 
-// What the sidebar shows; everything else opens from one of these (its parent) with a way back.
-const SECTIONS = [
-  ['overview', 'Inicio', 'Home', Overview],
-  ['gaming', 'Juegos', 'Games', Gaming],
-  ['network', 'Internet', 'Internet', Network],
-  ['tools', 'Herramientas', 'Tools', Tools],
-  ['restore', 'Restaurar', 'Restore', Restore]
-]
-const SETTINGS = ['settings', 'Ajustes', 'Settings', Settings]
-const INNER = [
-  ['optimize', 'overview', Optimize],
-  ['profiles', 'overview', Profiles],
-  ['fps', 'tools', Fps],
-  ['crosshair', 'tools', Crosshair],
-  ['cleaner', 'tools', Cleaner],
-  ['startup', 'tools', Startup],
-  ['processes', 'tools', Processes],
-  ['memory', 'tools', Memory],
-  ['system', 'tools', System]
-]
+// The names, order and explanations of the tabs live in guide.js.
+const VIEWS = {
+  overview: Overview, galactic: Galactic, gaming: Gaming, gamesettings: GameSettings, fps: Fps, crosshair: Crosshair, gpu: Gpu, cpu: Cpu, bios: Bios, memory: Memory,
+  optimize: Optimize, network: Network, profiles: Profiles, community: Community, cleaner: Cleaner, startup: Startup, processes: Processes, apps: Apps, fixes: Fixes,
+  system: System, guide: Guide, restore: Restore, settings: Settings
+}
 
-const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: false, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, gameDscp: false, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
+const DEFAULTS = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: false, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: false, boostPlan: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, boostClose: [], autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, onboarded: true, autoDetect: true, gameDscp: false, crosshair: false, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '', admin: null, effects: false }
 
-/** Sections down the left side with a silver pill that slides to the active one; Settings sits at the bottom. */
-function Tabs({ page, setPage, t, openLink }) {
+const groupOf = (id) => NAV.findIndex(([, , ids]) => ids.includes(id))
+
+/** Groups down the left side; opening one shows its tabs and closes the rest. A pill slides to the active tab; Settings sits at the bottom. */
+function Tabs({ page, setPage, t, lang, openLink }) {
   const bar = useRef(null)
   const [pill, setPill] = useState(null)
+  const [open, setOpen] = useState(groupOf(page))
+  useLayoutEffect(() => setOpen(groupOf(page)), [page])
   const place = useCallback(() => {
     const el = bar.current?.querySelector('[aria-current="page"]')
-    if (el) setPill({ y: el.offsetTop, h: el.offsetHeight })
+    setPill(el ? { y: el.offsetTop, h: el.offsetHeight } : null)
+    return el
   }, [])
-  useLayoutEffect(place, [page, t, place])
+  useLayoutEffect(() => { place()?.scrollIntoView({ block: 'nearest' }) }, [page, lang, open, place])
   useEffect(() => {
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
   }, [place])
-  const tab = ([id, es, en]) => (
-    <button key={id} data-tab={id} className="tab" title={t(es, en)} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-      <Icon name={id} /><span>{t(es, en)}</span>
-    </button>
-  )
-  return (
-    <nav className="tabs" ref={bar} aria-label={t('Secciones', 'Sections')}>
-      {pill && <span className="tab-indicator" style={{ height: pill.h, transform: `translateY(${pill.y}px)` }} />}
-      {SECTIONS.map(tab)}
-      <span className="tab-spacer" />
-      <button className="side-promo" onClick={() => openLink('bearclient')} title="Bear Client">
-        <img src="/bearclient.png" alt="" />
-        <span><b>Bear Client</b>{t('Pruébalo en Minecraft', 'Try it in Minecraft')}</span>
+  const tab = (id) => {
+    const g = guide(id)
+    return (
+      <button key={id} data-tab={id} className="tab" title={`${pick(lang, g.name)}: ${pick(lang, g.does)}`} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
+        <Icon name={id} /><span>{pick(lang, g.name)}</span>
       </button>
-      {tab(SETTINGS)}
+    )
+  }
+  return (
+    <nav className="tabs" aria-label={t('Secciones', 'Sections')}>
+      <div className="tabs-scroll" ref={bar}>
+        {pill && <span className="tab-indicator" style={{ height: pill.h, transform: `translateY(${pill.y}px)` }} />}
+        {NAV.map(([title, icon, ids], i) => title ? (
+          <Fragment key={icon}>
+            <button className={ids.includes(page) ? 'tab tab-group here' : 'tab tab-group'} data-group={icon} title={`${pick(lang, title)}: ${ids.map((id) => pick(lang, guide(id).name)).join(', ')}`} aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
+              <Icon name={icon} /><span>{pick(lang, title)}</span><Icon name="chevron" className="chev" />
+            </button>
+            {open === i && <div className="tab-sub">{ids.map(tab)}</div>}
+          </Fragment>
+        ) : ids.map(tab))}
+      </div>
+      <div className="tabs-foot">
+        <button className="side-promo" onClick={() => openLink('bearclient')} title="Bear Client">
+          <img src="/bearclient.png" alt="" />
+          <span><b>Bear Client</b>{t('Pruébalo en Minecraft', 'Try it in Minecraft')}</span>
+        </button>
+        {tab('settings')}
+      </div>
     </nav>
+  )
+}
+
+/** Without administrator rights nothing here works, so the app asks for them before anything else. */
+function AdminGate({ t }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="welcome" role="dialog" aria-modal="true" aria-label={t('Hace falta ser administrador', 'Administrator rights needed')}>
+      <div className="welcome-card">
+        <img className="welcome-logo small" src="/logo.svg" alt="" />
+        <h2>{t('Bear Performance necesita permisos de administrador', 'Bear Performance needs administrator rights')}</h2>
+        <p>{t('Windows solo deja ajustar la gráfica, el procesador y el sistema a un administrador. Pulsa el botón y acepta el aviso con «Sí».', 'Windows only lets an administrator adjust the graphics card, the processor and the system. Press the button and accept the prompt with "Yes".')}</p>
+        <div className="row" style={{ justifyContent: 'center' }}>
+          <button className="btn ghost" onClick={() => call('quit_app')}>{t('Salir', 'Exit')}</button>
+          <button className="btn go big" disabled={busy} onClick={async () => {
+            setBusy(true)
+            try { await call('relaunch_admin') } catch (e) { toast(errorText(e, t), 'bad'); setBusy(false) }
+          }}>{busy ? <Spinner /> : <Icon name="shield" />}{t('Abrir como administrador', 'Open as administrator')}</button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -141,6 +176,9 @@ function App() {
   const [page, setPage] = useState('overview')
   const [prefs, setPrefs] = useState(DEFAULTS)
   const [samples, setSamples] = useState([])
+  // The explanations under each title: shown until the user hides them (all pages at once).
+  const [about, showAbout] = useState(() => localStorage.getItem('about') !== 'off')
+  const setAbout = useCallback((on) => { showAbout(on); localStorage.setItem('about', on ? 'on' : 'off') }, [])
   const t = useCallback((es, en) => (prefs.language === 'en' ? en : es), [prefs.language])
   const toast = useToast()
 
@@ -179,13 +217,13 @@ function App() {
   }, [])
 
   const openLink = useCallback((id) => call('open_link', { id }).catch(() => undefined), [])
-  const inner = INNER.find((p) => p[0] === page)
-  const section = [...SECTIONS, SETTINGS].find((p) => p[0] === (inner ? inner[1] : page)) ?? SECTIONS[0]
-  const Page = inner ? inner[2] : section[3]
+  const Page = VIEWS[page]
+  const main = useRef(null)
+  useLayoutEffect(() => { main.current?.scrollTo(0, 0) }, [page])
   const live = samples.at(-1)
 
   return (
-    <AppContext.Provider value={{ prefs, savePrefs, samples, live, navigate: setPage, openLink, showWelcome: () => setWelcome(true) }}>
+    <AppContext.Provider value={{ page, about, setAbout, prefs, savePrefs, samples, live, navigate: setPage, openLink, showWelcome: () => setWelcome(true) }}>
       <div className="shell">
         <header className="titlebar" data-tauri-drag-region>
           <div className="brand">
@@ -194,6 +232,7 @@ function App() {
             <span>by Bear Client</span>
           </div>
           <div className="grow" data-tauri-drag-region />
+          {prefs.admin && <span className="admin"><Icon name="shield" />{t('Administrador', 'Administrator')}</span>}
           <div className="controls">
             <PowerMenu t={t} />
             <button aria-label={t('Minimizar', 'Minimize')} onClick={() => windowAction('minimize')}><Icon name="min" /></button>
@@ -201,9 +240,9 @@ function App() {
             <button className="close" aria-label={t('Cerrar', 'Close')} onClick={() => windowAction('close')}><Icon name="close" /></button>
           </div>
         </header>
-        <Tabs page={section[0]} setPage={setPage} t={t} openLink={openLink} />
-        <main className="content">
-          {prefs.admin === false && (
+        <Tabs page={page} setPage={setPage} t={t} lang={prefs.language} openLink={openLink} />
+        <main className="content" ref={main}>
+          {prefs.admin === false && !prefs.adminRequired && (
             <div className="notice warn banner-admin">
               <span className="grow">{t('Sin permisos de administrador no se puede optimizar ni medir FPS.',
                 'Without administrator rights it cannot optimize or measure FPS.')}</span>
@@ -211,7 +250,6 @@ function App() {
             </div>
           )}
           <UpdateBanner t={t} />
-          {inner && <button className="back" onClick={() => setPage(section[0])}><Icon name="arrow" style={{ transform: 'rotate(180deg)' }} />{t(section[1], section[2])}</button>}
           <Page key={page} />
         </main>
         <footer className="footer">
@@ -222,7 +260,7 @@ function App() {
           <button className="link heart" onClick={() => openLink('github')}><Icon name="heart" />{t('Apoyar', 'Support')}</button>
           <button className="link discord" onClick={() => openLink('discord')}><Icon name="discord" />Discord</button>
         </footer>
-        {welcome && <Welcome onClose={() => setWelcome(false)} />}
+        {prefs.adminRequired && prefs.admin === false ? <AdminGate t={t} /> : welcome && <Welcome onClose={() => setWelcome(false)} />}
       </div>
     </AppContext.Provider>
   )

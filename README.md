@@ -6,13 +6,41 @@
 
 ---
 
-**ES** — Bear Performance ajusta Windows para jugar: plan de energía, input lag, GPU, servicios,
-limpieza y un Game Boost que prepara el PC al abrir un juego. Sin cuentas, sin
-anuncios y sin telemetría.
+**ES** — Bear Performance ajusta desde un solo sitio los gráficos del juego, la tarjeta gráfica, el
+procesador y Windows, y te guía por la BIOS. Cada pestaña explica qué hace y para qué sirve. Sin
+cuentas, sin anuncios y sin telemetría.
 
-**EN** — Bear Performance tunes Windows for gaming: power plan, input lag, GPU, services,
-cleanup and a Game Boost that gets the PC ready when a game opens. No accounts, no
-ads and no telemetry.
+**EN** — Bear Performance tunes the game's graphics, the graphics card, the processor and Windows from
+one place, and guides you through the BIOS. Every tab explains what it does and what it is for. No
+accounts, no ads and no telemetry.
+
+## 2.0.0
+
+- **Modo Galáctico / Galactic Mode**: un botón ajusta a la vez el juego, la gráfica, el procesador y Windows, en tres niveles. Antes enseña cada cambio y puedes quitar lo que no quieras. Otro botón lo deja todo como estaba.
+  One button tunes the game, the graphics card, the processor and Windows together, in three levels. It shows every change first and you can leave out what you do not want. Another button puts everything back.
+- **Qué frena tu PC / What holds your PC back**: al medir FPS dice si el límite es la gráfica, el procesador, un solo núcleo o la memoria.
+  Measuring FPS also tells you whether the limit is the graphics card, the processor, a single core or the memory.
+- **Gráficos del juego / Game graphics**: baja sombras, efectos, distancia y resolución en el archivo del propio juego, con copia previa. No toca juegos que guardan sus gráficos en el servidor o los protegen.
+  Lowers shadows, effects, distance and resolution in the game's own file, with a backup. Games that keep graphics on their server or protect them are left alone.
+- **Tarjeta gráfica / Graphics card**: velocidad, memoria y consumo en NVIDIA, dentro de los límites del driver. Cada prueba se deshace sola a los 20 segundos si no la confirmas. En AMD e Intel solo cambia las opciones de Windows.
+  Clock, memory and power on NVIDIA, within the driver's limits. Every trial undoes itself after 20 seconds unless you confirm it. On AMD and Intel it only changes the Windows options.
+- **Procesador / Processor**: turbo, ahorro de energía, refrigeración y velocidad máxima. No sube el voltaje.
+  Turbo, energy saving, cooling and top speed. It does not raise the voltage.
+- **BIOS**: detecta RAM por debajo de su velocidad, un solo canal o Resizable BAR apagado, da los pasos para tu marca y reinicia dentro de la BIOS. El cambio lo haces tú: ninguna app puede escribir la BIOS de un PC normal con seguridad.
+  Spots RAM below its speed, single channel or Resizable BAR off, gives the steps for your brand and restarts into the BIOS. You make the change: no app can safely write a home PC's BIOS.
+- **Comunidad / Community**: exporta tu configuración como un código corto e importa la de otros. Primero ves todo lo que hace, y un código nunca puede aplicar ajustes delicados. Los códigos públicos son issues de este repositorio: sin servidor propio y sin cuentas en la app.
+  Export your configuration as a short code and import other people's. You see everything it does first, and a code can never apply delicate settings. Public codes are issues in this repository: no server of ours and no accounts in the app.
+- **Más pestañas / More tabs**: Apps de fábrica, Arreglos, Procesos, Al encender, Memoria RAM y «Qué hace cada cosa», un buscador con la explicación de cada pestaña, ajuste y palabra rara.
+  Built-in apps, Repairs, Processes, At startup, RAM and "What everything does", a search with an explanation of every tab, setting and odd word.
+- **Cerrar apps al jugar / Close apps while playing**: eliges cuáles; se vuelven a abrir al salir del juego (las de la Tienda las abres tú).
+  You choose which; they open again when you leave the game (Store apps you open yourself).
+- **Diseño nuevo / New design**: plata azulado, más espacio y un menú por grupos que se abren al pulsarlos.
+  Bluish silver, more room and a menu in groups that open when clicked.
+- **Administrador obligatorio / Administrator required**: Windows no deja hacer estos ajustes sin él.
+  Windows does not allow these changes without it.
+
+Los FPS que enseña la app son siempre medidos, nunca estimados. Cuánto ganas depende de tu PC y del juego.
+The FPS the app shows are always measured, never estimated. How much you gain depends on your PC and the game.
 
 ## 0.6.0
 
@@ -97,8 +125,18 @@ stores it so **Restore** can put it back exactly. If a step fails, what was alre
 | `src-tauri/src/native.rs` | Win32/NT calls (standby list, timer, priorities, counters) |
 | `src-tauri/src/boost.rs` | Game Boost watcher thread |
 | `src-tauri/src/fps.rs` | FPS meter (ETW real-time session on DXGI/D3D9 Present events) |
+| `src-tauri/src/bottleneck.rs` | What limits the FPS while measuring |
+| `src-tauri/src/galactic.rs` | Galactic Mode: plan, apply and undo across the parts below |
+| `src-tauri/src/gameconfig.rs` | The games' own graphics files (backup, edit, restore) |
+| `src-tauri/src/gpu.rs`, `nvidia.rs` | Graphics card trials with auto-undo, over NVIDIA's NVML and NVAPI |
+| `src-tauri/src/cpu.rs` | Processor turbo, energy, cooling and top speed |
+| `src-tauri/src/bios.rs` | BIOS checks and steps per brand |
+| `src-tauri/src/codes.rs`, `community.rs` | Configuration codes and the public list on GitHub |
+| `src-tauri/src/debloat.rs`, `fixes.rs` | Built-in apps and one-click repairs |
+| `src-tauri/src/commands.rs` | Commands behind the 2.0 tabs |
 | `src-tauri/src/updates.rs` | Auto-update from GitHub Releases (SHA-256 checked) |
-| `ui/src/pages/` | One file per screen |
+| `ui/src/pages/` | One file per tab |
+| `ui/src/guide.js` | What each tab does, why, and the glossary (ES/EN) |
 
 ## Descargar / Download
 

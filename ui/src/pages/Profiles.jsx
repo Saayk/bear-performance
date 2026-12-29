@@ -107,7 +107,7 @@ export default function Profiles() {
             </>)}
             {p.advice.length > 0 && (<>
               <h4>{t('Dentro del juego (lo ajustas tú)', 'Inside the game (you set these)')}</h4>
-              <p className="muted small">{t('Bear Performance nunca edita los archivos de configuración de un juego. Estos consejos vienen de guías publicadas; abre la fuente si quieres verla.', 'Bear Performance never edits a game\'s own configuration files. These tips come from published guides; open the source to read it.')}</p>
+              <p className="muted small">{t('Un perfil no toca los gráficos del juego: para eso está la pestaña «Gráficos del juego». Estos consejos vienen de guías publicadas; abre la fuente si quieres verla.', 'A profile does not touch the game\'s graphics: the "Game graphics" tab does that. These tips come from published guides; open the source to read it.')}</p>
               {p.advice.map((a) => (
                 <div className="advice" key={a.source + a.en}>
                   <p>{pick(prefs.language, [a.es, a.en])}</p>
@@ -124,7 +124,7 @@ export default function Profiles() {
 
   return (
     <div className="page">
-      <PageHead title={t('Perfiles', 'Profiles')} text={t('Un grupo de ajustes para tu PC o para un juego. Todo se puede deshacer.', 'A group of settings for your PC or for one game. Everything can be undone.')}>
+      <PageHead>
         <button className="btn ghost" onClick={() => { list.reload(); tweaks.reload() }} disabled={list.loading}><Icon name="refresh" />{t('Actualizar', 'Refresh')}</button>
       </PageHead>
       {(list.loading && !list.data) && <div className="card"><div className="skeleton" style={{ height: 180 }} /></div>}

@@ -47,7 +47,7 @@ export default function Network() {
 
   return (
     <div className="page">
-      <PageHead title="Internet" />
+      <PageHead />
 
       <div className="card spread">
         <div>

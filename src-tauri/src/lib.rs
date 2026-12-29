@@ -5,17 +5,29 @@
 //! automatic updates and background tasks.
 
 mod advisor;
+mod bios;
 mod boost;
+mod bottleneck;
 mod catalog;
 mod cleaner;
+mod codes;
+mod commands;
+mod community;
+mod cpu;
 mod crosshair;
+mod debloat;
 mod engine;
 mod explain;
+mod fixes;
 mod fps;
+mod galactic;
+mod gameconfig;
 mod games;
+mod gpu;
 mod monitor;
 mod native;
 mod network;
+mod nvidia;
 mod profiles;
 mod spot;
 mod startup;
@@ -111,6 +123,25 @@ impl App {
         catalog::game_ops(path, self.prefs()["gameDscp"] == true)
     }
 
+    /// Nothing that changes Windows runs without administrator rights: half of it would fail silently.
+    fn need_admin(&self) -> Res<()> {
+        if self.admin || cfg!(debug_assertions) {
+            Ok(())
+        } else {
+            Err("admin-required".into())
+        }
+    }
+
+    /// Undoes every saved change, the graphics card included.
+    fn undo_everything(&self) -> Value {
+        gpu::factory(&self.engine);
+        let report = self.engine.restore_all();
+        if report["failed"].as_array().is_some_and(|f| f.is_empty()) {
+            commands::forget_marks(&self.engine);
+        }
+        report
+    }
+
     /// Is the user playing (with or without Game Boost)?
     fn playing(&self) -> bool {
         self.boost.view()["session"].is_object() || native::fullscreen_app_in_front()
@@ -130,6 +161,7 @@ impl App {
             timer_res: p["boostTimerMs"].as_u64().unwrap_or(5000) as u32,
             free_mb: p["boostFreeMb"].as_u64().unwrap_or(1024),
             services: p["boostServices"] != false,
+            close: p["boostClose"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect(),
         }
     }
 
@@ -155,6 +187,8 @@ impl App {
         let mut p = self.prefs();
         p["version"] = json!(env!("CARGO_PKG_VERSION"));
         p["admin"] = json!(self.admin);
+        // Development builds run without it so the pages can be worked on.
+        p["adminRequired"] = json!(!cfg!(debug_assertions));
         p["startup"] = json!(self.startup.load(Ordering::SeqCst));
         p["effects"] = json!(self.effects.load(Ordering::SeqCst));
         p
@@ -262,7 +296,7 @@ async fn save_preferences(app: S<'_>, settings: Value) -> Res<Value> {
         store::save_preferences(&a.db, &settings)?;
         // Changed Game Boost options apply right away, not at the next start.
         let after = a.prefs();
-        let tuned = ["boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices", "boostTimerMs", "boostFreeMb"].iter().any(|k| before[*k] != after[*k]);
+        let tuned = ["boostPriority", "boostBackground", "boostTimer", "boostStandby", "boostPlan", "boostServices", "boostTimerMs", "boostFreeMb", "boostClose"].iter().any(|k| before[*k] != after[*k]);
         if tuned {
             a.restart_boost();
         }
@@ -333,6 +367,7 @@ async fn apply_tweaks(app: S<'_>, ids: Vec<String>) -> Res<Value> {
     }
     let a = app.inner().clone();
     blocking(move || {
+        a.need_admin()?;
         let english = a.english();
         let names: Vec<String> = catalog::tweaks().iter().filter(|t| ids.iter().any(|i| i == t.id)).map(|t| format!("• {}", if english { t.en[0] } else { t.es[0] })).collect();
         let point = a.prefs()["restorePoint"] == true;
@@ -371,7 +406,7 @@ async fn restore_all(app: S<'_>) -> Res<Value> {
         if !a.confirm("¿Deshacer todas las optimizaciones de Bear Performance?", "Undo every Bear Performance optimization?") {
             return Ok(Value::Bool(false));
         }
-        Ok(a.engine.restore_all())
+        Ok(a.undo_everything())
     })
     .await
 }
@@ -507,6 +542,7 @@ async fn profiles_list(app: S<'_>) -> Res<Value> {
 async fn apply_profile(app: S<'_>, id: String, extra: Vec<String>) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
+        a.need_admin()?;
         let profile = profiles::find(&id).ok_or("unknown-profile")?;
         if extra.iter().any(|e| !profile.optional.contains(&e.as_str())) {
             return Err("invalid-selection".into());
@@ -741,7 +777,7 @@ async fn shutdown_app(app: S<'_>, restore: bool) -> Res<Value> {
             let _ = set_task(false);
         }
         if restore {
-            let failed = a.engine.restore_all()["failed"].as_array().map_or(0, Vec::len);
+            let failed = a.undo_everything()["failed"].as_array().map_or(0, Vec::len);
             if failed > 0 {
                 // Never close pretending everything went back.
                 return Ok(json!({ "failed": failed }));
@@ -778,7 +814,9 @@ async fn fps_measure(app: S<'_>, pid: u32, seconds: u64) -> Res<Value> {
     let a = app.inner().clone();
     blocking(move || {
         let exe = process_name(pid)?;
-        let stats = fps::record(pid, seconds.clamp(10, 120))?;
+        let watch = bottleneck::Watch::start();
+        let mut stats = fps::record(pid, seconds.clamp(10, 120))?;
+        stats["limits"] = watch.finish();
         let id = store::add_fps_run(&a.db, &game_label(&exe), "manual", &stats);
         Ok(json!({ "id": id, "game": game_label(&exe), "stats": stats }))
     })
@@ -1229,6 +1267,9 @@ fn background_start(a: App) {
         }
         a.boost.recover();
         a.sync_boost();
+        if gpu::at_start(&a.engine) {
+            a.notify("Tu gráfica volvió a la velocidad de fábrica: Windows se cerró mal con el ajuste anterior.", "Your graphics card is back to factory speed: Windows crashed with the previous setting.");
+        }
         let p = a.prefs();
         let last = a.cleaner.last_automatic().and_then(|t| store::parse_iso(&t));
         let now = store::parse_iso(&store::now_iso()).unwrap_or(0);
@@ -1251,6 +1292,7 @@ fn cleanup(restore: bool) {
     let engine = Engine::new(store::open(&dir));
     Boost::new(engine.clone(), Arc::new(|_| {})).recover();
     if restore {
+        gpu::factory(&engine);
         let _ = engine.restore_all();
     }
     let _ = set_task(false);
@@ -1305,6 +1347,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let dir = handle.path().app_data_dir()?;
+            gameconfig::set_backup_dir(dir.join("backups"));
             let db = store::open(&dir);
             let engine = Engine::new(db.clone());
             if engine.recall("standby-retired").is_none() {
@@ -1391,7 +1434,14 @@ pub fn run() {
             gateway, dns_benchmark, dns_apply, memory, purge_standby, games_list, add_game, detect_games,
             optimize_game, optimize_all_games, quick_play, crosshair_config, restore_game, remove_game, check_update, install_update,
             update_status, open_link, fps_live, fps_measure, fps_compare, fps_history, fps_clear, relaunch_admin, quit_app, shutdown_app, add_game_folder, add_game_paths, running_apps, analyze_pc, pc_profile, profiles_list, apply_profile, restore_profile, open_source,
-            fix_old_changes, keep_old_changes, repair_network
+            fix_old_changes, keep_old_changes, repair_network,
+            commands::game_settings, commands::game_plan, commands::apply_game_settings, commands::restore_game_settings,
+            commands::gpu_status, commands::gpu_try, commands::gpu_keep, commands::gpu_cancel, commands::gpu_factory,
+            commands::cpu_status, commands::cpu_apply, commands::cpu_restore, commands::bios_status, commands::bios_restart,
+            commands::galactic_status, commands::galactic_plan, commands::galactic_apply, commands::galactic_undo,
+            commands::code_export, commands::code_read, commands::code_apply, commands::code_active, commands::code_undo,
+            commands::community, commands::community_publish, commands::community_open,
+            commands::builtin_apps, commands::remove_apps, commands::bring_back_app, commands::fixes_list, commands::run_fix, commands::closable_apps
         ])
         .build(tauri::generate_context!())
         .expect("Bear Performance failed to start")

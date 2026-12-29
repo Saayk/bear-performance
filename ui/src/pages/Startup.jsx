@@ -17,7 +17,7 @@ export default function Startup() {
   const on = data?.filter((r) => r.enabled).length ?? 0
   return (
     <div className="page">
-      <PageHead title={t('Inicio de Windows', 'Startup apps')} text={t('Programas que arrancan al encender y consumen RAM y CPU desde el primer minuto. Es el mismo interruptor del Administrador de tareas: puedes reactivarlos desde allí también.', 'Programs that start with Windows and use RAM and CPU from boot. Same switch as Task Manager: you can turn them back on there too.')} />
+      <PageHead />
       <div className="card">
         <div className="card-head"><h3>{t(`${on} de ${data?.length ?? 0} activas`, `${on} of ${data?.length ?? 0} enabled`)}</h3></div>
         {loading && !data ? <div className="skeleton" style={{ height: 160 }} /> : !data?.length ? <div className="empty">{t('No hay apps de inicio.', 'No startup apps.')}</div> : (

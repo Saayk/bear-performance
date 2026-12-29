@@ -24,7 +24,7 @@ export default function Memory() {
 
   return (
     <div className="page">
-      <PageHead title={t('Memoria', 'Memory')} text={t('La memoria «en espera» es una caché: Windows la libera al instante si un juego la pide. Que haya poca «libre» es normal.', '"Standby" memory is a cache: Windows frees it at once when a game asks. Having little "free" memory is normal.')}>
+      <PageHead>
         <button className="btn ghost" onClick={reload}><Icon name="refresh" />{t('Actualizar', 'Refresh')}</button>
       </PageHead>
       <div className="card">

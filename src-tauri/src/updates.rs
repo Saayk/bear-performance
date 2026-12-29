@@ -35,6 +35,22 @@ fn curl() -> Option<std::path::PathBuf> {
     exe.is_file().then_some(exe)
 }
 
+/// Reads a public address of GitHub's API (no account, no key).
+pub fn api(path: &str) -> Res<Value> {
+    let url = format!("https://api.github.com{path}");
+    if let Some(curl) = curl() {
+        if let Ok(out) = sys::run(&curl, &["-sSL", "--fail", "--max-time", "20", "-A", AGENT, "-H", "Accept: application/vnd.github+json", &url], Duration::from_secs(30)) {
+            if let Ok(v) = serde_json::from_str(out.trim()) {
+                return Ok(v);
+            }
+        }
+    }
+    sys::ps(
+        &format!("{TLS12} ConvertTo-Json -Depth 6 -Compress -InputObject @(Invoke-RestMethod -Uri {} -UserAgent '{AGENT}' -Headers @{{ 'Accept' = 'application/vnd.github+json' }} -TimeoutSec 20)", sys::quote(&url)),
+        40,
+    )
+}
+
 /// The latest release as GitHub's API describes it. PowerShell first (it follows the system proxy),
 /// then curl.exe, which has its own TLS stack and survives a broken PowerShell.
 fn fetch_release() -> Res<Value> {

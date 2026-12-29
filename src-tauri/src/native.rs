@@ -214,6 +214,18 @@ pub fn processes() -> Vec<(u32, String)> {
     out
 }
 
+/// (idle, total) time of each logical processor in 100 ns units since boot (one group: up to 64).
+pub fn core_times() -> Vec<(u64, u64)> {
+    // SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: idle, kernel (idle included), user, dpc, interrupt, count.
+    const SIZE: usize = 6;
+    let mut raw = vec![0u64; SIZE * 64];
+    let mut used = 0u32;
+    if unsafe { NtQuerySystemInformation(8, raw.as_mut_ptr() as *mut c_void, (raw.len() * 8) as u32, &mut used) } != 0 {
+        return Vec::new();
+    }
+    raw.chunks_exact(SIZE).take(used as usize / (SIZE * 8)).map(|c| (c[0], c[1] + c[2])).collect()
+}
+
 /// (idle, total) CPU time in 100 ns units since boot, for usage deltas.
 pub fn cpu_times() -> Option<(u64, u64)> {
     let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
@@ -646,6 +658,45 @@ pub fn app_windows() -> Vec<(u32, String)> {
     let mut found: Vec<(u32, String)> = Vec::new();
     unsafe { EnumWindows(collect_window, &mut found as *mut Vec<(u32, String)> as isize) };
     found
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn PostMessageW(hwnd: HANDLE, msg: u32, wparam: usize, lparam: isize) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn TerminateProcess(process: HANDLE, code: u32) -> i32;
+}
+
+unsafe extern "system" fn close_window(hwnd: HANDLE, lparam: isize) -> i32 {
+    const WM_CLOSE: u32 = 0x0010;
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if IsWindowVisible(hwnd) != 0 && (*(lparam as *const Vec<u32>)).contains(&pid) {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    1
+}
+
+/// Asks the windows of these programs to close, as if the user had pressed the X.
+pub fn close_windows(pids: &[u32]) {
+    let list = pids.to_vec();
+    unsafe { EnumWindows(close_window, &list as *const Vec<u32> as isize) };
+}
+
+pub fn end_process(pid: u32) -> bool {
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let ok = TerminateProcess(h, 0) != 0;
+        CloseHandle(h);
+        ok
+    }
 }
 
 /// Starts a program with arguments (inherits this process' rights).

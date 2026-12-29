@@ -31,6 +31,78 @@ pub const BACKGROUND: &[&str] = &[
     "googledrivefs", "adobecollabsync", "ccxprocess", "creative cloud", "skype", "whatsapp", "telegram", "spotify",
 ];
 
+/// Programs the user may choose to close while playing: they use memory and open again where they were.
+pub const CLOSABLE: &[(&str, &str)] = &[
+    ("chrome", "Google Chrome"), ("msedge", "Microsoft Edge"), ("firefox", "Firefox"), ("opera", "Opera"), ("brave", "Brave"), ("vivaldi", "Vivaldi"),
+    ("onedrive", "OneDrive"), ("dropbox", "Dropbox"), ("googledrivefs", "Google Drive"), ("spotify", "Spotify"), ("discord", "Discord"),
+    ("whatsapp", "WhatsApp"), ("telegram", "Telegram"), ("slack", "Slack"), ("zoom", "Zoom"), ("skype", "Skype"), ("ms-teams", "Microsoft Teams"),
+    ("creative cloud", "Adobe Creative Cloud"), ("wallpaper32", "Wallpaper Engine"), ("wallpaper64", "Wallpaper Engine (64)"),
+];
+
+/// Where a program can be opened again from. Store apps cannot be started by path.
+fn reopenable(path: &str) -> bool {
+    !path.to_lowercase().contains("\\windowsapps\\")
+}
+
+/// The list for the page: name, whether it is open and how much memory it would free.
+pub fn closable() -> Value {
+    let procs = native::processes();
+    json!(CLOSABLE
+        .iter()
+        .map(|(id, name)| {
+            let pids: Vec<u32> = procs.iter().filter(|(_, f)| stem(f) == *id).map(|(p, _)| *p).collect();
+            let store = pids.first().and_then(|p| native::process_path(*p)).is_some_and(|p| !reopenable(&p));
+            json!({ "id": id, "name": name, "open": !pids.is_empty(), "store": store })
+        })
+        .collect::<Vec<_>>())
+}
+
+/// Closes the chosen programs and returns what to open again. One that still shows a window after a few
+/// seconds is asking something (unsaved work): it is left alone.
+fn close_apps(chosen: &[String], game: &str) -> Vec<String> {
+    let mut found: Vec<(String, String, Vec<u32>)> = Vec::new();
+    for (pid, file) in native::processes() {
+        let id = stem(&file);
+        if id == game || !chosen.contains(&id) || !CLOSABLE.iter().any(|c| c.0 == id) {
+            continue;
+        }
+        if let Some(entry) = found.iter_mut().find(|f| f.0 == id) {
+            entry.2.push(pid);
+        } else if let Some(path) = native::process_path(pid).filter(|p| reopenable(p)) {
+            found.push((id, path, vec![pid]));
+        }
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    native::close_windows(&found.iter().flat_map(|f| f.2.clone()).collect::<Vec<_>>());
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut closed = Vec::new();
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let last = Instant::now() >= until;
+        let procs = native::processes();
+        let windows: HashSet<u32> = native::app_windows().into_iter().map(|w| w.0).collect();
+        found.retain(|(id, path, _)| {
+            let alive: Vec<u32> = procs.iter().filter(|(_, f)| stem(f) == *id).map(|(p, _)| *p).collect();
+            if alive.is_empty() {
+                closed.push(path.clone());
+                return false;
+            }
+            if last && !alive.iter().any(|p| windows.contains(p)) {
+                // Only its background part is left (next to the clock).
+                if alive.iter().filter(|p| native::end_process(**p)).count() > 0 {
+                    closed.push(path.clone());
+                }
+            }
+            true
+        });
+        if last || found.is_empty() {
+            return closed;
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Options {
     pub games: Vec<String>,
@@ -45,6 +117,8 @@ pub struct Options {
     pub free_mb: u64,
     /// Pause Windows Search, Windows Update, BITS and Delivery Optimization while playing.
     pub services: bool,
+    /// Programs to close when a game starts and open again when it ends.
+    pub close: Vec<String>,
 }
 
 /// Services that read the disk or the network in the background; paused during a game when allowed.
@@ -197,6 +271,8 @@ struct Session {
     timer: bool,
     last_purge: Option<Instant>,
     paused: Vec<String>,
+    /// Programs to open again.
+    closed: Vec<String>,
 }
 
 fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, listener: Listener) {
@@ -232,6 +308,9 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                 native::timer(options.timer_res, false);
             }
             resume_listed(&s.paused);
+            for path in &s.closed {
+                native::open_as_user(path);
+            }
             if !s.paused.is_empty() {
                 engine.remember("boost-services", None);
             }
@@ -263,14 +342,15 @@ fn watch(options: Options, engine: Engine, state: Arc<Mutex<State>>, stop: Arc<A
                     if options.plan {
                         begin_plan(&engine);
                     }
+                    let closed = if options.close.is_empty() { Vec::new() } else { close_apps(&options.close, &stem(file)) };
                     {
                         let mut s = state.lock().unwrap();
-                        s.session = Some(json!({ "game": name, "since": crate::store::now_iso(), "lowered": lowered.len(), "timer": timer }));
+                        s.session = Some(json!({ "game": name, "since": crate::store::now_iso(), "lowered": lowered.len(), "timer": timer, "closed": closed.len() }));
                         s.last_game = Some(name.clone());
                         s.purges = 0;
                     }
                     listener(Some(name));
-                    session = Some(Session { pid: *pid, priority: raised.then_some(PRIORITY_NORMAL), timer: timer.is_some(), last_purge: None, paused });
+                    session = Some(Session { pid: *pid, priority: raised.then_some(PRIORITY_NORMAL), timer: timer.is_some(), last_purge: None, paused, closed });
                 }
             }
             Some(s) => {
@@ -318,5 +398,13 @@ mod tests {
         assert_eq!(game_in_front(&procs, &games, Some(2)).map(|g| g.0), Some(2));
         assert!(game_in_front(&procs, &games, Some(3)).is_none());
         assert!(game_in_front(&procs, &games, None).is_none());
+    }
+
+    #[test]
+    fn only_listed_programs_can_be_closed() {
+        assert!(!CLOSABLE.iter().any(|c| KNOWN_GAMES.contains(&c.0) || matches!(c.0, "explorer" | "steam" | "javaw")));
+        assert!(!reopenable("C:\\Program Files\\WindowsApps\\Spotify\\Spotify.exe") && reopenable("C:\\Users\\x\\Spotify.exe"));
+        assert!(close_apps(&["notepad".into(), "explorer".into()], "cs2").is_empty());
+        assert_eq!(closable().as_array().unwrap().len(), CLOSABLE.len());
     }
 }

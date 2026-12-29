@@ -10,6 +10,7 @@ export default function System() {
   const toast = useToast()
   const hw = useCommand('hardware')
   const issues = useCommand('device_issues')
+  const mine = useCommand('pc_profile').data
   const [drivers, setDrivers] = useState()
   const [busy, setBusy] = useState('')
 
@@ -31,7 +32,7 @@ export default function System() {
   const problems = list(issues.data)
   return (
     <div className="page">
-      <PageHead title={t('Mi PC', 'My PC')} text={t('Inventario del equipo y estado de los dispositivos.', 'Hardware inventory and device health.')}>
+      <PageHead>
         <button className="btn" disabled={!!busy} onClick={exportReport}>{busy === 'export' ? <Spinner /> : <Icon name="download" />}{t('Exportar informe', 'Export report')}</button>
       </PageHead>
 
@@ -102,6 +103,14 @@ export default function System() {
           </div>
         )}
       </div>
+
+      {mine?.reasons?.length > 0 && (
+        <div className="card mypc">
+          <h3>{t('Consejos para tu PC', 'Tips for your PC')}</h3>
+          {mine.changed && <div className="notice warn" style={{ margin: '8px 0' }}>{t('Tu hardware cambió desde el último análisis. Vuelve a analizarlo en Ajustes.', 'Your hardware changed since the last analysis. Analyze it again in Settings.')}</div>}
+          <ul className="reasons">{mine.reasons.slice(0, 3).map((r, i) => <li key={i}>{t(r.es, r.en)}</li>)}</ul>
+        </div>
+      )}
     </div>
   )
 }

@@ -24,7 +24,7 @@ export default function Processes() {
 
   return (
     <div className="page">
-      <PageHead title={t('Procesos', 'Processes')} text={t('Lo que se está ejecutando ahora, ordenado por consumo.', 'What is running right now, sorted by usage.')}>
+      <PageHead>
         <input type="search" placeholder={t('Buscar…', 'Search…')} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn ghost" disabled={loading} onClick={reload}><Icon name="refresh" />{t('Actualizar', 'Refresh')}</button>
       </PageHead>

@@ -1,7 +1,7 @@
 // Bear Performance — by Bear Client · developed by Saayk · MIT License
 // Sample data for previewing the UI in a normal browser (never used inside the app).
 const GB = 1024 ** 3
-let prefs = { language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: false, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: true, autoDetect: true, gameDscp: false, crosshair: true, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, version: '0.6.0', admin: true, effects: true }
+let prefs = { admin: true, adminRequired: true, version: '2.0.0', boostClose: ['chrome'], language: 'es', interval: 1500, motion: true, tray: false, notifications: true, startup: false, boost: true, boostPriority: true, boostBackground: true, boostTimer: true, boostStandby: false, boostPlan: true, autoClean: false, restorePoint: true, transparency: true, autoUpdate: true, boostServices: true, boostTimerMs: 5000, boostFreeMb: 1024, onboarded: true, autoDetect: true, gameDscp: false, crosshair: true, crosshairStyle: 'cross-gap', crosshairColor: '#00ff66', crosshairSize: 28, crosshairThickness: 2, crosshairGap: 4, crosshairOpacity: 100, crosshairOutline: true, crosshairFullscreenOnly: false, crosshairX: 0, crosshairY: 0, effects: true }
 const T = (id, group, risk, recommended, reboot, es, en, state = 'off', detail = null, effects = []) => ({ id, group, risk, recommended, reboot, es, en, state, detail, effects, applied_at: state === 'applied' ? '2026-12-12T15:00:00.000Z' : null })
 const tweaks = [
   T('power-plan', 'power', 'safe', true, 'none', ['Plan de máximo rendimiento', 'Activa «Rendimiento máximo»: la CPU no baja de frecuencia entre fotograma y fotograma.'], ['Maximum performance power plan', 'Switches to Ultimate performance.'], 'applied', ['Qué cambia: activa un plan de energía de alto rendimiento. Ayuda a: cualquier PC; la CPU deja de bajar de frecuencia entre fotogramas. En contra: algo más de consumo y calor.', 'What it changes: switches to a high performance power plan. Helps: any PC; the CPU stops downclocking between frames. Cost: a little more power and heat.'], ['fps', 'smooth']),
@@ -32,7 +32,75 @@ const profiles = [
   { id: 'valorant', kind: 'game', name: 'VALORANT', es: 'VALORANT depende sobre todo de la CPU. Perfil de latencia; sin cambios de registro sobre su ejecutable por Vanguard.', en: 'VALORANT is mostly CPU-bound. A latency profile; no registry changes on its executable because of Vanguard.', tweaks: ['power-plan', 'game-dvr', 'mouse-precision'], optional: ['hags'], effects: ['fps', 'latency'], advice: [{ es: 'Limita los FPS en vez de dejarlos sin límite si tienes tirones; V-Sync desactivado.', en: 'Cap FPS instead of leaving them unlimited if you get stutter; V-Sync off.', source: 'https://support.riotgames.com/riot/performance/optimize-graphics-settings-for-better-fps-windows-and-mac' }], games: [{ path: 'D:\\Riot\\VALORANT.exe', name: 'VALORANT' }], antiCheat: true, applied: false, appliedIds: null, suggested: false }
 ]
 
+const plan = (level) => [
+  ...(level === 'equilibrado' ? [] : [['Resolution (width)', 'Resolución (ancho)', '1920', '1280'], ['Resolution (height)', 'Resolución (alto)', '1080', '720']]),
+  ['Shadows', 'Sombras', '3', '0'], ['Effects', 'Efectos', '2', '0'], ['View distance', 'Distancia de dibujado', '3', '1'], ['Vertical sync', 'Sincronización vertical', 'True', 'False'], ['Film grain', 'Grano de película', '1.000000', '0.000000']
+].map(([en, es, old, now], i) => ({ section: 'ScalabilityGroups', key: 'k' + i, old, new: now, es, en, why: ['Es de lo que más carga la gráfica.', 'One of the heaviest things for the card.'] }))
+const mode = (id, boost, saving, cooling, top) => ({ id, boost, saving, cooling, top })
+let cpu = { model: 'AMD Ryzen 7 7800X3D', threads: 16, laptop: false, now: { boost: 2, saving: 25, cooling: 1, top: 100 }, applied: false, mode: null, modes: [mode('rapido', 2, 0, 1, 100), mode('equilibrado', 2, 25, 1, 100), mode('fresco', 0, 60, 1, 99)] }
+let card = { core: 0, vram: 0, power: 100 }
+let tried = null
+let saved = null
+const range = (now, min, max) => ({ now, min, max })
+const bios = (id, state, title, now, what, gain, risk) => ({ id, state, title, now, what, gain, risk, steps: state === 'ok' ? [] : [['Pulsa F7 para pasar al modo avanzado.', 'Press F7 to switch to advanced mode.'], ['Entra en Ai Tweaker y pon «Ai Overclock Tuner» en XMP, DOCP o EXPO.', 'Open Ai Tweaker and set "Ai Overclock Tuner" to XMP, DOCP or EXPO.'], ['Pulsa F10 y acepta para guardar y salir.', 'Press F10 and accept to save and exit.']] })
+const code = (game, level, mode, list) => ({ code: 'BEAR2-7KQ4M9TZ-X2', game, level, cpu: mode, tweaks: list, skipped: [], newer: false })
+let galactic = null
+let apps = [['bing-news', 'Noticias', 'News', 'Titulares de MSN.', 'MSN headlines.'], ['solitaire', 'Solitario', 'Solitaire', 'Juegos de cartas con anuncios.', 'Card games with ads.'], ['clipchamp', 'Clipchamp', 'Clipchamp', 'Editor de vídeo.', 'Video editor.'], ['people', 'Contactos', 'People', 'Agenda de contactos.', 'Address book.']].map(([id, es, en, w, x]) => ({ id, name: [es, en], what: [w, x], here: id !== 'people' }))
+const appView = () => ({ installed: apps.filter((a) => a.here), removed: apps.filter((a) => !a.here) })
+const report = () => ({ applied: ['game-dvr', 'mouse-precision'], failed: [], reboot: 'restart', restorePoint: 'created' })
+
 const data = {
+  game_settings: () => [{ id: 'fortnite', name: 'Fortnite', path: 'C:\\Users\\me\\AppData\\Local\\FortniteGame\\Saved\\Config\\WindowsClient\\GameUserSettings.ini', exes: ['FortniteClient-Win64-Shipping'], level: null }, { id: 'minecraft', name: 'Minecraft Java', path: 'C:\\Users\\me\\AppData\\Roaming\\.minecraft\\options.txt', exes: ['javaw'], level: 'rendimiento' }],
+  game_plan: ({ level }) => plan(level),
+  apply_game_settings: () => true,
+  restore_game_settings: () => null,
+  gpu_status: () => ({
+    nvidia: { name: 'NVIDIA GeForce RTX 4070', temp: 61, usage: 97, fan: 42, core_mhz: 2745, vram_mhz: 10501, watts: 187.4, vram_total: 12 * GB, vram_used: 7.1 * GB, rebar: true, core: range(card.core, -500, 200), vram: range(card.vram, -1000, 1500), power: range(card.power, 50, 110) },
+    presets: [{ id: 'suave', core: 75, vram: 300, power: 100 }, { id: 'medio', core: 125, vram: 600, power: 105 }, { id: 'fresca', core: 0, vram: 0, power: 80 }], saved, trial: null, unstable: null, cards: ['NVIDIA GeForce RTX 4070'] }),
+  gpu_try: (v) => { tried = v; return { seconds: 20 } },
+  gpu_keep: ({ start }) => { card = tried; saved = { ...tried, start, at: '2026-12-20T10:00:00.000Z' }; return null },
+  gpu_cancel: () => null,
+  gpu_factory: () => { card = { core: 0, vram: 0, power: 100 }; saved = null; return null },
+  cpu_status: () => cpu,
+  cpu_apply: ({ mode, tune }) => (cpu = { ...cpu, applied: true, mode, now: tune ?? cpu.modes.find((m) => m.id === mode) }),
+  cpu_restore: () => (cpu = { ...cpu, applied: false, mode: null, now: { boost: 2, saving: 25, cooling: 1, top: 100 } }),
+  bios_status: () => ({
+    memory: {}, bios: { version: '1807', date: '2024-02-20' }, board: { Manufacturer: 'ASUSTeK', Product: 'ROG STRIX B650-A' }, gpus: [], secureBoot: true, uefi: true, cpu: 'AMD Ryzen 7 7800X3D', laptop: false, rebar: true, ready: true, improved: ['rebar'],
+    items: [
+      bios('ram', 'improve', ['Velocidad de la RAM (XMP / EXPO)', 'RAM speed (XMP / EXPO)'], ['Va a 4800 y tus módulos dan 6000.', 'It runs at 4800 and your sticks reach 6000.'], ['Activa el perfil de fábrica de tu memoria.', 'Turns on your memory\'s factory profile.'], ['Más FPS y menos tirones cuando manda el procesador.', 'More FPS and less stutter when the processor decides.'], ['Si el PC no arranca, la placa vuelve sola a la velocidad anterior.', 'If the PC does not start, the board goes back by itself.']),
+      bios('dual', 'ok', ['Doble canal', 'Dual channel'], ['Dos módulos trabajando a la vez.', 'Two sticks working together.'], ['La memoria trabaja por parejas.', 'Memory works in pairs.'], ['Ya lo tienes.', 'You already have it.'], ['Ninguno.', 'None.']),
+      bios('rebar', 'ok', ['Resizable BAR', 'Resizable BAR'], ['Activado.', 'On.'], ['El procesador ve toda la memoria de la gráfica.', 'The processor sees all the card\'s memory.'], ['Más FPS en algunos juegos.', 'More FPS in some games.'], ['Ninguno.', 'None.']),
+      bios('pbo', 'info', ['Precision Boost Overdrive', 'Precision Boost Overdrive'], ['Windows no puede ver si está activo.', 'Windows cannot see whether it is on.'], ['Deja que el procesador suba más si está fresco.', 'Lets the processor go higher when cool.'], ['Un poco más de velocidad.', 'A little more speed.'], ['Más calor.', 'More heat.'])
+    ]
+  }),
+  bios_restart: () => true,
+  galactic_status: () => ({ active: galactic, before: { game: 'cs2', stats: { avg: 71, low1: 38 }, label: 'manual', created: '2026-12-12T15:59:00.000Z' }, after: galactic && { game: 'cs2', stats: { avg: 128, low1: 84 }, label: 'manual', created: '2026-12-20T15:59:00.000Z' }, limits: { game: 'cs2', limits: { kind: 'gpu', cpu: 42, core: 63, gpu: 98, ram: 71 } }, tier: 'low', changes: 2 }),
+  galactic_plan: ({ game, level }) => {
+    const rows = (group) => tweaks.filter((x) => (group === 'gpu') === (x.group === 'gpu') && x.state !== 'unsupported' && x.risk === 'safe').map((x) => ({ id: x.id, es: x.es[0], en: x.en[0], why: [x.es[1], x.en[1]], done: x.state !== 'off' }))
+    return [...(game ? [{ id: 'game', name: game === 'fortnite' ? 'Fortnite' : 'Minecraft Java', items: plan(level) }] : []), { id: 'gpu', items: rows('gpu') }, { id: 'cpu', mode: level === 'equilibrado' ? 'equilibrado' : 'rapido', items: [] }, { id: 'windows', items: rows('') }, { id: 'play', items: [] }]
+  },
+  galactic_apply: ({ game, level }) => { galactic = { at: new Date().toISOString(), game, gameName: game && 'Fortnite', exes: [], level, tweaks: [], cpu: 'rapido', config: !!game, boostWas: true }; return report() },
+  galactic_undo: () => { galactic = null; return { failed: [] } },
+  code_export: ({ game }) => code(game, game && 'rendimiento', 'rapido', ['power-plan', 'game-dvr', 'mouse-precision']),
+  code_read: ({ text }) => { if (!/^BEAR2-/i.test(text.trim())) throw new Error('code-invalid'); return { ...code('fortnite', 'galactico', 'rapido', ['power-plan', 'game-dvr', 'hags']), skipped: ['nagle'], gameHere: true } },
+  code_apply: report,
+  code_active: () => true,
+  code_undo: () => ({ failed: [] }),
+  community: () => ({ error: null, starters: [{ title: ['PC humilde a tope', 'Low-end PC, all out'], by: 'Bear Performance', own: true, preview: code(null, null, 'rapido', ['power-plan', 'game-dvr']) }, { title: ['Fortnite competitivo', 'Competitive Fortnite'], by: 'Bear Performance', own: true, preview: { ...code('fortnite', 'rendimiento', 'rapido', ['power-plan', 'mouse-precision']), code: 'BEAR2-B' } }], shared: [{ title: ['Fortnite a 144 con GTX 1650', 'Fortnite at 144 with a GTX 1650'], by: 'ejemplo', own: false, pc: 'GTX 1650, i5-10400F, 16 GB RAM', likes: 34, number: 12, created: '2026-12-20T10:00:00Z', preview: code('fortnite', 'galactico', 'rapido', ['power-plan', 'game-dvr', 'mouse-precision', 'hags']) }] }),
+  community_publish: () => null,
+  community_open: () => null,
+  builtin_apps: appView,
+  remove_apps: ({ ids }) => { apps = apps.map((a) => (ids.includes(a.id) ? { ...a, here: false } : a)); return { ...appView(), failed: [] } },
+  bring_back_app: ({ id }) => { apps = apps.map((a) => (a.id === id ? { ...a, here: true } : a)); return true },
+  fixes_list: () => [
+    { id: 'system-files', icon: 'shield', window: true, es: ['Reparar Windows', 'Descarga y sustituye los archivos de Windows que estén dañados (DISM y SFC).', 'Windows se cierra solo, da errores raros o los juegos no abren.', 'Tarda entre 10 y 30 minutos. Puedes seguir usando el PC.'], en: ['Repair Windows', 'Downloads and replaces damaged Windows files (DISM and SFC).', 'Windows crashes, shows odd errors or games will not open.', 'Takes 10 to 30 minutes.'] },
+    { id: 'disk-check', icon: 'disk', window: true, es: ['Buscar errores en el disco', 'Revisa el disco de Windows y arregla lo que se pueda sin reiniciar.', 'Archivos que desaparecen, juegos dañados o cargas eternas.', 'Tarda unos minutos.'], en: ['Check the disk for errors', 'Checks the Windows disk.', 'Missing files or endless loading.', 'Takes a few minutes.'] },
+    { id: 'audio', icon: 'speaker', window: false, es: ['Recuperar el sonido', 'Reinicia el servicio de sonido de Windows.', 'Te quedas sin sonido o el micrófono deja de ir.', 'El sonido se corta un par de segundos.'], en: ['Bring the sound back', 'Restarts the Windows sound service.', 'You lose sound.', 'Sound cuts out for a couple of seconds.'] },
+    { id: 'gaming-services', icon: 'gamepad', window: false, es: ['Arreglar los juegos de Xbox', 'Reinicia los servicios de juego de Microsoft.', 'Un juego de Game Pass no arranca.', 'Cierra antes los juegos de Xbox.'], en: ['Fix Xbox games', 'Restarts Microsoft\'s gaming services.', 'A Game Pass game will not start.', 'Close Xbox games first.'] },
+    { id: 'printer', icon: 'printer', window: false, es: ['Vaciar la cola de impresión', 'Borra los documentos atascados.', 'La impresora no imprime.', 'Pierdes los documentos en espera.'], en: ['Clear the print queue', 'Deletes stuck documents.', 'The printer does nothing.', 'You lose waiting documents.'] }
+  ],
+  run_fix: ({ id }) => (id === 'system-files' ? 'opened' : 'done'),
+  closable_apps: () => [{ id: 'chrome', name: 'Google Chrome', open: true, store: false }, { id: 'discord', name: 'Discord', open: true, store: false }, { id: 'spotify', name: 'Spotify', open: true, store: true }, { id: 'teams', name: 'Microsoft Teams', open: false, store: true }],
   preferences: () => prefs,
   save_preferences: ({ settings }) => (prefs = { ...prefs, ...settings }),
   snapshot: () => { t0 += 1; return { cpu: 18 + 14 * Math.abs(Math.sin(t0 / 4)), gpu: 35 + 20 * Math.abs(Math.cos(t0 / 5)), ram: 54 + 3 * Math.sin(t0 / 7), ramTotal: 32 * GB, ramUsed: 17.4 * GB, cpuTemperature: null, gpuTemperature: 61, gpuModel: 'NVIDIA GeForce RTX 4070', uptime: 13820 } },

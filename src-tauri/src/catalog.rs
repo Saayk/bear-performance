@@ -4,6 +4,7 @@
 //! it is, whether it is recommended and what the user reads. The operations are plain JSON because the
 //! engine stores them next to the previous values, and that is what makes them restorable later.
 
+use crate::nvidia;
 use serde_json::{json, Value};
 
 pub struct Tweak {
@@ -24,6 +25,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     ("network", "Internet", "Internet"),
     ("system", "Escritorio de Windows", "Windows desktop"),
     ("services", "Programas en segundo plano", "Background programs"),
+    ("nags", "Anuncios y avisos", "Ads and nags"),
 ];
 
 // Registry locations used more than once.
@@ -32,6 +34,8 @@ const GAME_CONFIG: &str = r"HKCU\System\GameConfigStore";
 const MOUSE: &str = r"HKCU\Control Panel\Mouse";
 const MULTIMEDIA: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
 const MULTIMEDIA_GAMES: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games";
+const CONTENT: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+const SYSTEM_POLICY: &str = r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System";
 const EDGE_POLICY: &str = r"HKLM\SOFTWARE\Policies\Microsoft\Edge";
 
 // Power plan subgroups and settings, as `powercfg /query` lists them.
@@ -94,6 +98,11 @@ impl Tweak {
 
     fn text(self, key: &str, name: &str, value: &str) -> Self {
         self.op(json!({ "kind": "reg", "key": key, "name": name, "type": "sz", "value": value }))
+    }
+
+    /// A global setting of the NVIDIA driver.
+    fn driver(self, id: u32, value: u32) -> Self {
+        self.op(json!({ "kind": "nvdrs", "id": id, "value": value }))
     }
 
     fn service(self, name: &str, start: u32) -> Self {
@@ -317,6 +326,133 @@ pub fn tweaks() -> Vec<Tweak> {
             .es("Windows sin transparencias", "Barra de tareas y menús opacos, con algo menos de trabajo para la gráfica.")
             .en("Windows without transparency", "Opaque taskbar and menus, with a little less work for the graphics card.")
             .number(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 0),
+        // ---- 2.0: ads and nags
+        setting("nags", "ads-off")
+            .recommended()
+            .es("Windows sin anuncios", "Quita las sugerencias de Inicio, de Ajustes y de la pantalla de bloqueo, y que se instalen apps solas.")
+            .en("Windows without ads", "Removes suggestions from Start, Settings and the lock screen, and stops apps installing themselves.")
+            .number(CONTENT, "SilentInstalledAppsEnabled", 0)
+            .number(CONTENT, "SystemPaneSuggestionsEnabled", 0)
+            .number(CONTENT, "SoftLandingEnabled", 0)
+            .number(CONTENT, "SubscribedContent-338388Enabled", 0)
+            .number(CONTENT, "SubscribedContent-338389Enabled", 0)
+            .number(CONTENT, "SubscribedContent-353694Enabled", 0)
+            .number(CONTENT, "SubscribedContent-353696Enabled", 0)
+            .number(r"HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0),
+        setting("nags", "setup-nags-off")
+            .recommended()
+            .es("Sin «termina de configurar tu PC»", "Windows deja de interrumpirte con esa pantalla azul y de pedirte opiniones.")
+            .en("No \"finish setting up your PC\"", "Windows stops interrupting you with that blue screen and asking for feedback.")
+            .number(r"HKCU\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement", "ScoobeSystemSettingEnabled", 0)
+            .number(r"HKCU\Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0),
+        setting("nags", "bing-search-off")
+            .after_sign_in()
+            .es("Buscador sin internet", "El buscador de Inicio solo busca en tu PC. Abre antes y no consulta Bing con cada letra.")
+            .en("Search without the internet", "The Start search only looks in your PC. It opens faster and does not ask Bing at every letter.")
+            .number(r"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1),
+        // learn.microsoft.com/windows/client-management/mdm/policy-csp-windowsai
+        setting("nags", "copilot-recall-off")
+            .after_sign_in()
+            .es("Sin Copilot ni Recall", "Windows no guarda capturas de tu pantalla ni deja el asistente preparado en segundo plano.")
+            .en("No Copilot or Recall", "Windows does not save snapshots of your screen or keep the assistant ready in the background.")
+            .number(r"HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1)
+            .number(r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
+        setting("nags", "activity-history-off")
+            .es("Sin historial de actividad", "Windows no apunta qué programas y archivos abres ni lo envía a tu cuenta.")
+            .en("No activity history", "Windows does not log which programs and files you open or send it to your account.")
+            .number(SYSTEM_POLICY, "PublishUserActivities", 0)
+            .number(SYSTEM_POLICY, "UploadUserActivities", 0),
+        // ---- 2.0: nothing interrupts a match
+        setting("input", "sticky-keys-off")
+            .recommended()
+            .after_sign_in()
+            .es("Sin ventana de teclas especiales", "Pulsar Mayús cinco veces ya no saca un aviso en plena partida.")
+            .en("No sticky keys pop-up", "Pressing Shift five times no longer opens a warning in the middle of a match.")
+            .text(r"HKCU\Control Panel\Accessibility\StickyKeys", "Flags", "506")
+            .text(r"HKCU\Control Panel\Accessibility\Keyboard Response", "Flags", "122")
+            .text(r"HKCU\Control Panel\Accessibility\ToggleKeys", "Flags", "58"),
+        setting("input", "keyboard-fast")
+            .after_sign_in()
+            .es("Teclado más rápido", "Al mantener una tecla, la repetición empieza antes y va más deprisa.")
+            .en("Faster keyboard", "When you hold a key, repeating starts sooner and runs faster.")
+            .text(r"HKCU\Control Panel\Keyboard", "KeyboardDelay", "0")
+            .text(r"HKCU\Control Panel\Keyboard", "KeyboardSpeed", "31"),
+        setting("input", "game-bar-button-off")
+            .es("El botón del mando no abre la barra", "El botón Xbox del mando deja de sacar la barra de juegos encima de la partida.")
+            .en("Controller button does not open the bar", "The Xbox button stops opening the Game Bar over your match.")
+            .number(GAME_BAR, "UseNexusForGameBarEnabled", 0),
+        setting("services", "no-auto-reboot")
+            .es("Windows no reinicia solo", "Las actualizaciones se instalan, pero no reinician el PC mientras tienes la sesión abierta.")
+            .en("Windows does not restart by itself", "Updates still install, but the PC is not restarted while you are signed in.")
+            .number(r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoRebootWithLoggedOnUsers", 1),
+        setting("services", "drivers-from-update-off")
+            .advanced()
+            .es("Windows Update sin drivers", "Windows no cambia el driver de tu gráfica por uno más viejo. Los actualizas tú.")
+            .en("Windows Update without drivers", "Windows does not swap your graphics driver for an older one. You update them yourself.")
+            .number(r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", 1),
+        // ---- 2.0: screen, disk and power
+        setting("gpu", "vrr-windowed")
+            .es("Frecuencia variable en ventana", "G-Sync y FreeSync también en juegos antiguos en ventana: menos cortes en la imagen.")
+            .en("Variable refresh in a window", "G-Sync and FreeSync in older windowed games too: less tearing.")
+            .op(json!({ "kind": "dxFlag", "flag": "VRROptimizeEnable", "value": "1" })),
+        setting("power", "disk-sleep-off")
+            .es("El disco no se duerme", "Un disco duro apagado tarda segundos en despertar, y el juego se congela mientras.")
+            .en("The disk does not sleep", "A sleeping hard drive takes seconds to wake up, and the game freezes meanwhile.")
+            .plan_value("0012ee47-9041-4b5d-9b77-535fba8b1442", "6738e2c4-e8a5-4a42-b16a-e040e769756e", 0),
+        setting("network", "wifi-power-max")
+            .es("Wi-Fi a plena potencia", "El Wi-Fi no ahorra energía: menos picos de ping al jugar por inalámbrico.")
+            .en("Wi-Fi at full power", "Wi-Fi does not save energy: fewer ping spikes when playing wireless.")
+            .plan_value("19cbb8fa-5279-450e-9fac-8a3d5fedd0c1", "12bbebe6-58d6-4636-95bb-3217ef867c1a", 0),
+        setting("system", "ntfs-last-access")
+            .after_restart()
+            .es("Disco sin apuntes de más", "Windows deja de escribir la fecha de cada archivo que un juego lee.")
+            .en("Disk without extra notes", "Windows stops writing a date for every file a game reads.")
+            .number(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", 0x8000_0001),
+        setting("system", "fast-startup-off")
+            .es("Apagado de verdad", "Al apagar, el PC se apaga del todo y arranca limpio. Quita fallos que se arrastran días.")
+            .en("A real shutdown", "Shutting down really shuts the PC down and it starts clean. Clears glitches that last for days.")
+            .number(r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0),
+        setting("services", "leftover-services")
+            .after_restart()
+            .es("Servicios que nadie usa", "Fax, mapas sin conexión, modo tienda, registro remoto y compartir música quedan parados.")
+            .en("Services nobody uses", "Fax, offline maps, store demo mode, remote registry and music sharing stay stopped.")
+            .service("MapsBroker", ON_DEMAND)
+            .service("Fax", ON_DEMAND)
+            .service("WMPNetworkSvc", ON_DEMAND)
+            .service("RetailDemo", DISABLED)
+            .service("RemoteRegistry", DISABLED),
+        setting("services", "error-reporting-off")
+            .es("Sin informes de errores", "Cuando un juego se cierra solo, Windows no prepara ni envía un informe que ocupa el disco.")
+            .en("No error reports", "When a game crashes, Windows does not build and send a report that keeps the disk busy.")
+            .number(r"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled", 1),
+        setting("services", "print-spooler-off")
+            .advanced()
+            .after_restart()
+            .es("Sin servicio de impresión", "Solo si nunca imprimes: sin él no funciona ninguna impresora, ni «Imprimir a PDF».")
+            .en("No print service", "Only if you never print: without it no printer works, not even \"Print to PDF\".")
+            .service("Spooler", DISABLED),
+        // ---- 2.0: NVIDIA driver settings (hidden on other cards)
+        setting("gpu", "nv-power-max")
+            .es("NVIDIA: máximo rendimiento", "La gráfica no baja su velocidad entre imágenes. Gasta y calienta más, también en el escritorio.")
+            .en("NVIDIA: maximum performance", "The card does not slow down between frames. More power and heat, on the desktop too.")
+            .driver(nvidia::POWER_MODE, 1),
+        setting("gpu", "nv-shader-cache")
+            .recommended()
+            .es("NVIDIA: caché de sombreadores sin límite", "Lo que el juego ya preparó una vez no se vuelve a preparar: menos tirones.")
+            .en("NVIDIA: unlimited shader cache", "What the game prepared once is not prepared again: less stutter.")
+            .driver(nvidia::SHADER_CACHE, u32::MAX),
+        setting("gpu", "nv-low-latency")
+            .es("NVIDIA: baja latencia", "Solo una imagen en espera: el ratón responde antes cuando la gráfica va al límite.")
+            .en("NVIDIA: low latency", "Only one frame waiting: the mouse responds sooner when the card is at its limit.")
+            .driver(nvidia::PRERENDERED, 1),
+        setting("gpu", "nv-texture-perf")
+            .es("NVIDIA: texturas ligeras", "Filtrado de texturas en «Alto rendimiento». Algún FPS más; superficies lejanas algo menos nítidas.")
+            .en("NVIDIA: light textures", "Texture filtering on \"High performance\". A few more FPS; distant surfaces a bit less sharp.")
+            .driver(nvidia::TEXTURE_QUALITY, 0x14),
+        setting("gpu", "nv-threaded")
+            .es("NVIDIA: OpenGL en varios núcleos", "Reparte el trabajo de juegos OpenGL, como Minecraft, entre varios núcleos.")
+            .en("NVIDIA: multi-core OpenGL", "Spreads the work of OpenGL games such as Minecraft over several cores.")
+            .driver(nvidia::THREADED, 1),
     ]
 }
 

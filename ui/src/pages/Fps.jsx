@@ -115,7 +115,7 @@ export default function Fps() {
 
   return (
     <div className="page">
-      <PageHead title={t('Medidor de FPS', 'FPS meter')} text={t('Cuenta los fotogramas que tu juego entrega a Windows, sin inyectarse en él. Abre el juego, vuelve aquí y elige qué medir.', 'Counts the frames your game hands to Windows, without injecting into it. Start the game, come back here and pick what to measure.')} />
+      <PageHead />
 
       {error && <div className="notice warn">{errorText(error, t)}</div>}
 

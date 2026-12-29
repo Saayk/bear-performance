@@ -45,7 +45,7 @@ export default function Optimize() {
 
   return (
     <div className="page">
-      <PageHead title={t('Ajustes uno a uno', 'Settings one by one')} text={t('Marca los que quieras. Cada uno guarda el valor anterior y se puede deshacer.', 'Tick the ones you want. Each keeps its previous value and can be undone.')}>
+      <PageHead>
         <button className="btn ghost" onClick={reload} disabled={loading}><Icon name="refresh" />{t('Comprobar', 'Check')}</button>
         <button className="btn primary" disabled={busy || loading || !recommended.length} onClick={() => apply(recommended)}>
           {busy ? <Spinner /> : <Icon name={recommended.length ? 'bolt' : 'check'} />}{recommended.length ? t(`Aplicar recomendados (${recommended.length})`, `Apply recommended (${recommended.length})`) : t('Recomendados aplicados', 'Recommended applied')}

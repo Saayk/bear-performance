@@ -6,7 +6,7 @@
 
 use crate::catalog::{self, Tweak};
 use crate::store::Db;
-use crate::native;
+use crate::{gameconfig, native, nvidia};
 use crate::sys::{self, number_of, power, reg, Res, PLAN_BALANCED, PLAN_HIGH, PLAN_ULTIMATE};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -79,6 +79,10 @@ pub fn wanted_dc(op: &Value, prior_dc: Option<u64>) -> u64 {
 /// Does a power setting read back as the operation wants it?
 pub fn setting_matches(op: &Value, now_ac: u64, now_dc: u64) -> bool {
     op["ac"].as_u64() == Some(now_ac) && (op["acOnly"].as_bool() == Some(true) || op["dc"].as_u64() == Some(now_dc))
+}
+
+fn setting_id(op: &Value) -> u32 {
+    op["id"].as_u64().unwrap_or(0) as u32
 }
 
 fn reg_op(key: &str, name: &str, kind: &str, value: Value) -> Value {
@@ -210,6 +214,12 @@ impl Engine {
                     }
                     out.push(op);
                 }
+                // NVIDIA driver settings, only where that driver is installed and knows the setting.
+                "nvdrs" => {
+                    if nvidia::setting(setting_id(op)).is_ok() {
+                        out.push(op.clone());
+                    }
+                }
                 _ => out.push(op.clone()),
             }
         }
@@ -244,6 +254,8 @@ impl Engine {
                 };
                 Ok(json!({ "servers": servers }))
             }
+            "file" => gameconfig::current(op),
+            "nvdrs" => nvidia::setting(setting_id(op)),
             _ => Err("unknown-op".into()),
         }
     }
@@ -265,6 +277,8 @@ impl Engine {
                 let now = self.read(op)?;
                 Ok(now["servers"] == op["servers"])
             }
+            "file" => gameconfig::matches(op),
+            "nvdrs" => Ok(self.read(op)?["value"] == op["value"]),
             _ => Ok(false),
         }
     }
@@ -331,6 +345,8 @@ impl Engine {
                 Self::set_dns(s(op, "guid"), &servers)?;
                 Ok(json!({}))
             }
+            "file" => gameconfig::write(op),
+            "nvdrs" => nvidia::set_setting(setting_id(op), op["value"].as_u64().map(|v| v as u32)).map(|_| json!({})),
             _ => Err("unknown-op".into()),
         }
     }
@@ -383,6 +399,12 @@ impl Engine {
                 let servers: Vec<String> = serde_json::from_value(prior["servers"].clone()).unwrap_or_default();
                 Self::set_dns(s(op, "guid"), &servers)?;
             }
+            "file" => gameconfig::undo(op, prior)?,
+            // Without the card there is no setting left to put back.
+            "nvdrs" if nvidia::has_settings() => {
+                let value = if prior["user"].as_bool() == Some(true) { prior["value"].as_u64().map(|v| v as u32) } else { None };
+                nvidia::set_setting(setting_id(op), value)?;
+            }
             _ => {}
         }
         Ok(())
@@ -413,6 +435,10 @@ impl Engine {
                     }
                 }
             }
+            // Nothing in it exists on this PC: saying "applied" would be a lie.
+            if done.iter().all(|entry| entry["result"]["skipped"].as_bool() == Some(true)) {
+                return Err("not-applicable".into());
+            }
             Ok(())
         })();
         if let Err(error) = outcome {
@@ -435,7 +461,8 @@ impl Engine {
             return "applied";
         }
         let concrete = self.expand(&tweak.ops);
-        if concrete.is_empty() {
+        let missing = |op: &Value| s(op, "kind") == "powerSetting" && self.read(op).is_ok_and(|now| now["value"].is_null());
+        if concrete.is_empty() || concrete.iter().all(missing) {
             "unsupported"
         } else if concrete.iter().all(|op| self.matches(op).unwrap_or(false)) {
             "native"

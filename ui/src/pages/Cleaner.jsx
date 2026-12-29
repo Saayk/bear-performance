@@ -31,7 +31,7 @@ export default function Cleaner() {
 
   return (
     <div className="page">
-      <PageHead title={t('Limpieza', 'Cleanup')} text={t('Borra temporales, cachés y restos que Windows y los programas no necesitan. Lo que esté en uso se salta.', 'Removes temp files, caches and leftovers Windows and programs no longer need. Anything in use is skipped.')}>
+      <PageHead>
         <button className="btn ghost" disabled={scan.loading || busy} onClick={scan.reload}><Icon name="refresh" />{t('Volver a analizar', 'Scan again')}</button>
       </PageHead>
 

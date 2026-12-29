@@ -30,7 +30,7 @@ export default function Crosshair() {
 
   return (
     <div className="page">
-      <PageHead title={t('Mira', 'Crosshair')} text={t('Una mira fija en el centro exacto de la pantalla, encima de todo. No toca el juego: es una capa de Windows, así que funciona en cualquier juego en ventana o pantalla completa sin bordes.', 'A crosshair fixed to the exact centre of the screen, above everything. It does not touch the game: it is a Windows layer, so it works with any game in windowed or borderless full screen.')} />
+      <PageHead />
 
       <div className="cross-layout">
         <div className="card cross-preview-card">
