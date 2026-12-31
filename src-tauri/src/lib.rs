@@ -1174,8 +1174,10 @@ fn update_tray(handle: &AppHandle, prefs: &Value) {
 }
 
 fn build_tray(handle: &AppHandle, prefs: &Value) -> tauri::Result<TrayIcon> {
-    let mut builder = TrayIconBuilder::with_id("main")
+    let builder = TrayIconBuilder::with_id("main")
         .tooltip("Bear Performance")
+        // Drawn for small sizes: the window icon (256px) turns to mush when Windows shrinks it to 16px.
+        .icon(tauri::include_image!("icons/32x32.png"))
         .menu(&tray_menu(handle, prefs["language"] == "en")?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -1188,9 +1190,6 @@ fn build_tray(handle: &AppHandle, prefs: &Value) -> tauri::Result<TrayIcon> {
                 show_main(tray.app_handle());
             }
         });
-    if let Some(icon) = handle.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
     let tray = builder.build(handle)?;
     tray.set_visible(prefs["tray"] == true)?;
     Ok(tray)

@@ -14,6 +14,13 @@ cuentas, sin anuncios y sin telemetría.
 one place, and guides you through the BIOS. Every tab explains what it does and what it is for. No
 accounts, no ads and no telemetry.
 
+## 2.0.1
+
+- **Logo nuevo / New logo**: el rayo plateado sustituye al rojo en la app, la barra de tareas, la bandeja y el instalador.
+  The silver bolt replaces the red one in the app, the taskbar, the tray and the installer.
+- **Icono más nítido / Sharper icon**: la bandeja usa un icono dibujado para tamaños pequeños y se ve bien en barras claras y oscuras.
+  The tray uses an icon drawn for small sizes and reads well on light and dark taskbars.
+
 ## 2.0.0
 
 - **Modo Galáctico / Galactic Mode**: un botón ajusta a la vez el juego, la gráfica, el procesador y Windows, en tres niveles. Antes enseña cada cambio y puedes quitar lo que no quieras. Otro botón lo deja todo como estaba.

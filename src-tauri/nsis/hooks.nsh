@@ -11,3 +11,8 @@
   ${EndIf}
   bp_done:
 !macroend
+
+; Windows caches icons: tell Explorer to reload them so shortcuts and the taskbar show the current logo after an update.
+!macro NSIS_HOOK_POSTINSTALL
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
